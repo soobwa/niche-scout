@@ -1,0 +1,10 @@
+[Unit]
+Description=Check and rotate free Niche Scout LLM models
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/niche-scout
+ExecStart=/opt/openclaw/skills/niche-scout/scripts/model-health.sh
+TimeoutStartSec=5min

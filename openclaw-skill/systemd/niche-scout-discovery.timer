@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Niche Scout product discovery every day
+
+[Timer]
+OnCalendar=*-*-* 10:00:00
+Persistent=true
+RandomizedDelaySec=10m
+Unit=niche-scout-discovery.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=Niche Scout daily product discovery
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/niche-scout
+ExecStart=/opt/openclaw/skills/niche-scout/scripts/discover-daily.sh --topics-per-day 3 --telegram

@@ -1,0 +1,8 @@
+[Unit]
+Description=Niche Scout daily radar
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/niche-scout
+ExecStart=/opt/openclaw/skills/niche-scout/scripts/daily.sh --limit 80 --synthesize-threshold 6 --telegram

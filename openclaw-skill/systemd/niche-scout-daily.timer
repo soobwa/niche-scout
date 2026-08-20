@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Niche Scout daily radar
+
+[Timer]
+OnCalendar=*-*-* 09:15:00
+Persistent=true
+Unit=niche-scout-daily.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+data/*.db
+data/*.db-*
+data/*.sqlite*
+data/model-routing.json
+data/model-routing.env
+data/backups/
+reports/
+graphify-out/
+.pytest_cache/
+

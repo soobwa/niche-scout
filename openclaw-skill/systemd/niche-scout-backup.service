@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up Niche Scout SQLite database
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/niche-scout
+ExecStart=/opt/openclaw/skills/niche-scout/scripts/backup.sh
+

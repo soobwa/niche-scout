@@ -1,0 +1,8 @@
+[Unit]
+Description=Niche Scout weekly synthesis report
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/niche-scout
+ExecStart=/opt/openclaw/skills/niche-scout/scripts/weekly.sh

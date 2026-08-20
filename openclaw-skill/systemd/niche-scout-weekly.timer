@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Niche Scout weekly synthesis report
+
+[Timer]
+OnCalendar=Mon *-*-* 09:45:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
