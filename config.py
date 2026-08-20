@@ -37,7 +37,10 @@ LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").lower()
 # Reddit access must be explicitly approved under Reddit's current policy.
 REDDIT_CLIENT_ID = os.getenv("REDDIT_CLIENT_ID", "")
 REDDIT_CLIENT_SECRET = os.getenv("REDDIT_CLIENT_SECRET", "")
-REDDIT_USER_AGENT = os.getenv("REDDIT_USER_AGENT", "niche-scout/1.0")
+REDDIT_USER_AGENT = os.getenv(
+    "REDDIT_USER_AGENT",
+    "linux:niche-scout:v1.0 (by /u/soobwa; contact eeweb.ru@gmail.com)",
+)
 REDDIT_ACCESS_APPROVED = os.getenv("REDDIT_ACCESS_APPROVED", "").lower() in {"1", "true", "yes"}
 REDDIT_SUBREDDITS = [
     value.strip() for value in os.getenv("REDDIT_SUBREDDITS", "").split(",") if value.strip()

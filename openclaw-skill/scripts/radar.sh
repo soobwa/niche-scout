@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/_env.sh"
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: radar.sh <topic> [--sources reddit,hackernews,github,devto,stackoverflow] [--limit N]" >&2
+  echo "Usage: radar.sh <topic> [--sources hackernews,github,gitlab,npm,devto,stackoverflow] [--limit N]" >&2
   exit 2
 fi
 

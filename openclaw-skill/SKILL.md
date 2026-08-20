@@ -3,13 +3,13 @@ name: niche-scout
 description: >
   Finds undervalued product opportunities from public user signals. Use when the
   user asks to research a niche, find a product idea, revive an abandoned OSS
-  project, detect complaints on Reddit/HN/GitHub/Dev.to/Stack Overflow, or
+  project, detect complaints on approved public sources, or
   generate a product opportunity brief with pain points, competitors, and a +2% edge.
 ---
 
 # Niche Scout
 
-Niche Scout collects public signals from Reddit, App Store reviews, Hacker News,
+Niche Scout collects public signals from App Store reviews, Hacker News,
 GitHub issues/repos, GitHub Discussions, GitLab, npm, crates.io, Dev.to, and Stack Overflow, classifies them as
 Pain/Fear/Need/Objection, then generates product opportunities:
 
@@ -23,7 +23,7 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 ```bash
 {baseDir}/scripts/scan.sh "teleprompter"
 {baseDir}/scripts/scan.sh "teleprompter app" --sources appstore,github,github_discussions,stackoverflow,hackernews --limit 120
-{baseDir}/scripts/scan.sh "self-hosted analytics" --sources reddit,hackernews,github,github_discussions,stackoverflow --limit 120
+{baseDir}/scripts/scan.sh "self-hosted analytics" --sources hackernews,github,github_discussions,gitlab,npm,stackoverflow --limit 120
 {baseDir}/scripts/collect.sh "open source figma" --sources github,github_discussions,hackernews,stackoverflow --limit 30
 {baseDir}/scripts/watch.sh "teleprompter" --sources github,stackoverflow,hackernews --priority 8
 {baseDir}/scripts/watch.sh "teleprompter" --sources github,github_discussions,stackoverflow,hackernews,appstore --priority 8 --full-scan
@@ -48,7 +48,7 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 {baseDir}/scripts/plan.sh --idea-id 12
 {baseDir}/scripts/translate-ideas.sh --limit 20
 {baseDir}/scripts/sources.sh "teleprompter" --limit 20
-{baseDir}/scripts/scout-winners.sh "teleprompter" --sources producthunt,trustmrr,appstore,github,reddit
+{baseDir}/scripts/scout-winners.sh "teleprompter" --sources producthunt,trustmrr,appstore,github
 {baseDir}/scripts/scout-near-miss.sh "teleprompter" --sources producthunt,github,gitlab,appstore,hackernews
 {baseDir}/scripts/discover-daily.sh --topics-per-day 3 --telegram
 {baseDir}/scripts/repo-momentum.sh --telegram

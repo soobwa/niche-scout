@@ -174,6 +174,8 @@ async def _classify_batch_llm(posts: list[dict], topic: str) -> list[tuple[str, 
 
 async def classify_batch_strict(posts: list[dict], topic: str = "") -> list[tuple[str, int]]:
     """Classify a retry batch without creating another retry row or using heuristics."""
+    if any(post.get("source") == "reddit" for post in posts):
+        return await classify_batch(posts, topic)
     results = []
     for index in range(0, len(posts), 10):
         results.extend(await _classify_batch_llm(posts[index:index + 10], topic))
@@ -422,6 +424,7 @@ Total posts analyzed: {len(posts)}
 
 async def synthesize_project_plan(topic: str, idea: dict, posts: list[dict]) -> dict:
     """Create a step-2 preliminary build plan for the strongest opportunity."""
+    posts = [post for post in posts if post.get("source") != "reddit"]
     evidence = evidence_for_idea(idea, posts, limit=8)
     payload = {
         "topic": topic,

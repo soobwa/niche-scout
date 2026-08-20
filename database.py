@@ -247,6 +247,11 @@ async def init_db():
         await _ensure_column(db, "project_candidates", "verdict", "TEXT")
         await _ensure_column(db, "project_candidates", "evaluation", "TEXT")
         await _ensure_column(db, "project_candidates", "documented_at", "TEXT")
+        await db.execute(
+            "DELETE FROM raw_posts WHERE source = 'reddit' "
+            "AND created_at < datetime('now', ?)",
+            (f"-{REDDIT_RETENTION_DAYS} days",),
+        )
         await db.commit()
 
 

@@ -3,8 +3,12 @@
 ## What this project does
 
 Niche Scout is a market research tool that automatically finds undervalued product opportunities.
-It scrapes Reddit, Hacker News, and GitHub, classifies user complaints and requests using Claude,
+It uses public APIs such as Hacker News, GitHub, GitLab, npm, crates.io, App Store,
+Dev.to, and Stack Overflow, then classifies user complaints and requests using an LLM,
 then synthesizes structured product briefs — what to build, improve, revive, or undercut.
+
+Reddit is disabled by default. It requires explicit written approval, OAuth credentials,
+and a fixed subreddit allowlist. Reddit content is classified locally and never sent to an LLM.
 
 The output is delivered through a Telegram bot with 4 commands:
 - `/scan <topic>` — full pipeline: collect → classify → synthesize ideas
@@ -30,7 +34,7 @@ niche-scout/
 │
 └── collectors/
     ├── __init__.py
-    ├── reddit.py          ← Reddit RSS (no auth) or PRAW (with credentials)
+    ├── reddit.py          ← approved OAuth/PRAW access only; no RSS fallback
     ├── hackernews.py      ← Algolia HN API, no auth required
     └── github.py          ← GitHub REST API: abandoned repos + feature-request issues
 ```
@@ -44,7 +48,7 @@ niche-scout/
        │
        ▼
 collectors/ (parallel)
-  reddit.py    → list of {source, external_id, title, body, url, score}
+  approved collectors → list of {source, external_id, title, body, url, score}
   hackernews.py→ same format
   github.py    → same format (abandoned repos flagged as [Abandoned OSS])
        │
@@ -93,13 +97,13 @@ cd /path/to/niche-scout
 source venv/bin/activate
 python -c "
 import asyncio
-from collectors import reddit, hackernews, github
+from collectors import appstore, hackernews, github
 from analyzer import run_analysis
 
 async def main():
     topic = 'YOUR_TOPIC'
     posts = []
-    for coro in [reddit.collect(topic), hackernews.collect(topic), github.collect(topic)]:
+    for coro in [appstore.collect(topic), hackernews.collect(topic), github.collect(topic)]:
         posts.extend(await coro)
     ids = await run_analysis(topic, posts)
     print('idea_ids:', ids)
@@ -126,8 +130,10 @@ Send `/scan <topic>` to the bot. Results appear in chat within ~2 minutes.
 | `TELEGRAM_BOT_TOKEN` | ✅ | From @BotFather |
 | `ANTHROPIC_API_KEY` | ✅ | Same key as Claude CLI |
 | `ALLOWED_USER_IDS` | ✅ | Comma-separated Telegram user IDs |
-| `REDDIT_CLIENT_ID` | ⬜ | Better data, not required (falls back to RSS) |
-| `REDDIT_CLIENT_SECRET` | ⬜ | Same |
+| `REDDIT_ACCESS_APPROVED` | ⬜ | Must remain false until written approval |
+| `REDDIT_CLIENT_ID` | ⬜ | Approved OAuth application only |
+| `REDDIT_CLIENT_SECRET` | ⬜ | Approved OAuth application only |
+| `REDDIT_SUBREDDITS` | ⬜ | Exact Reddit-approved community allowlist |
 | `GITHUB_TOKEN` | ⬜ | 5000 req/hr vs 60 without |
 | `CLAUDE_MODEL` | ⬜ | Default: `claude-opus-4-6` |
 | `MAX_POSTS_PER_SOURCE` | ⬜ | Default: 150 |
@@ -156,7 +162,7 @@ async def collect(topic: str) -> list[dict]:
 from collectors import mysource
 # in cmd_scan:
 my_posts = await mysource.collect(topic)
-all_posts = reddit_posts + hn_posts + gh_posts + my_posts
+all_posts = appstore_posts + hn_posts + gh_posts + my_posts
 ```
 
 Potential sources to add:

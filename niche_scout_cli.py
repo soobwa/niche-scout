@@ -951,7 +951,12 @@ async def health(args: argparse.Namespace) -> int:
                 "fallback_model": os.getenv("OPENAI_FALLBACK_MODEL", ""),
                 "fallback_models": os.getenv("OPENAI_FALLBACK_MODELS", ""),
                 "github_token": bool(os.getenv("GITHUB_TOKEN")),
-                "reddit_client": bool(os.getenv("REDDIT_CLIENT_ID") and os.getenv("REDDIT_CLIENT_SECRET")),
+                "reddit_client": bool(
+                    app_config.REDDIT_ACCESS_APPROVED
+                    and app_config.REDDIT_CLIENT_ID
+                    and app_config.REDDIT_CLIENT_SECRET
+                    and app_config.REDDIT_SUBREDDITS
+                ),
                 "x_bearer_token": bool(os.getenv("X_BEARER_TOKEN")),
                 "producthunt_token": bool(os.getenv("PRODUCTHUNT_TOKEN")),
                 "trustmrr_api_url": bool(os.getenv("TRUSTMRR_API_URL")),

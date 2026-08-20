@@ -246,7 +246,7 @@ async def cmd_radar(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     topic, options = _parse_topic_options(ctx.args)
     if not topic:
         await update.message.reply_text(
-            "Формат: `/radar <topic> [--sources reddit,github,appstore] [--limit 80]`",
+            "Формат: `/radar <topic> [--sources github,gitlab,appstore] [--limit 80]`",
             parse_mode=ParseMode.MARKDOWN,
         )
         return

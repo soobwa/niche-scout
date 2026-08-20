@@ -50,6 +50,7 @@ def scout(mode: str, topic: str, posts: list[dict], limit: int = 5) -> list[dict
     if mode not in {"winners", "near-miss"}:
         raise ValueError(f"Unsupported market mode: {mode}")
 
+    posts = [post for post in posts if post.get("source") != "reddit"]
     groups: dict[str, list[dict]] = defaultdict(list)
     for post in posts:
         identity = product_identity(post)
