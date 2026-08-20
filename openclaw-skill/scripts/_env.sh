@@ -113,4 +113,11 @@ if [[ -z "${TELEGRAM_BOT_TOKEN:-}" && -f "$OPENCLAW_BRIDGE_ENV" ]]; then
   fi
 fi
 
+if [[ -z "${GITHUB_TOKEN:-}" ]] && command -v gh >/dev/null 2>&1; then
+  GITHUB_TOKEN="$(gh auth token 2>/dev/null || true)"
+  if [[ -n "$GITHUB_TOKEN" ]]; then
+    export GITHUB_TOKEN
+  fi
+fi
+
 cd "$NICHE_SCOUT_DIR"
