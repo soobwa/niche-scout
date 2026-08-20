@@ -40,6 +40,7 @@ STOPWORDS = {
     "well", "will", "can", "cannot", "cant", "into", "onto", "over", "under",
     "service", "application", "platform", "server", "hosted", "self",
     "describe", "solution",
+    "type", "value", "pixel", "point", "year", "never", "related", "please",
 }
 
 

@@ -136,6 +136,28 @@ async def init_db():
             )
         """)
         await db.execute("""
+            CREATE TABLE IF NOT EXISTS repository_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                platform TEXT NOT NULL,
+                repo_key TEXT NOT NULL,
+                full_name TEXT NOT NULL,
+                url TEXT,
+                description TEXT,
+                stars INTEGER DEFAULT 0,
+                forks INTEGER DEFAULT 0,
+                open_issues INTEGER DEFAULT 0,
+                created_at_remote TEXT,
+                pushed_at TEXT,
+                language TEXT,
+                captured_at TEXT DEFAULT (datetime('now')),
+                UNIQUE(platform, repo_key, captured_at)
+            )
+        """)
+        await db.execute("""
+            CREATE INDEX IF NOT EXISTS idx_repository_snapshots_lookup
+            ON repository_snapshots(platform, repo_key, captured_at DESC)
+        """)
+        await db.execute("""
             CREATE TABLE IF NOT EXISTS candidate_outcomes (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
                 candidate_id    INTEGER NOT NULL,
@@ -820,6 +842,31 @@ async def fail_classification_retry(retry_id: int, error: str) -> None:
             WHERE id = ?
         """, (str(error)[:1000], retry_id))
         await db.commit()
+
+
+async def save_repository_snapshot(repo: dict) -> dict | None:
+    """Return the previous snapshot and persist the current repository state."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute("""
+            SELECT * FROM repository_snapshots
+            WHERE platform = ? AND repo_key = ?
+            ORDER BY captured_at DESC, id DESC LIMIT 1
+        """, (repo["platform"], repo["repo_key"]))
+        previous = await cursor.fetchone()
+        await db.execute("""
+            INSERT INTO repository_snapshots(
+                platform, repo_key, full_name, url, description, stars, forks,
+                open_issues, created_at_remote, pushed_at, language
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            repo["platform"], repo["repo_key"], repo["full_name"], repo.get("url"),
+            repo.get("description"), int(repo.get("stars") or 0), int(repo.get("forks") or 0),
+            int(repo.get("open_issues") or 0), repo.get("created_at"), repo.get("pushed_at"),
+            repo.get("language"),
+        ))
+        await db.commit()
+        return dict(previous) if previous else None
 
 
 async def upsert_project_candidate(

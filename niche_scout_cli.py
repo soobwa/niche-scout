@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import os
 import re
 import subprocess
@@ -26,6 +27,7 @@ import notifier
 import opportunities
 import market_scout
 import product_pipeline
+import repository_momentum
 import radar as radar_mod
 import llm
 import topic_relevance
@@ -138,6 +140,72 @@ async def retry_classifications(args: argparse.Namespace) -> int:
         "llm_status": _runtime_status(),
     }, args)
     return 0 if not failed else 5
+
+
+async def repo_momentum(args: argparse.Namespace) -> int:
+    payload = await repository_momentum.scan()
+    candidate_ids = []
+    for item in payload["results"]:
+        actionable = (
+            "star_burst" in item["kinds"]
+            or ("popular_underbuilt" in item["kinds"] and int(item["stale_days"]) >= 120)
+        )
+        if not actionable or int(item["score"]) < args.candidate_threshold:
+            continue
+        kinds = ", ".join(item["kinds"])
+        evidence = [{
+            "source": item["platform"], "title": item["full_name"],
+            "url": item["url"], "score": item["stars"], "relevance": 10,
+            "body": item.get("description") or "",
+        }] + [{
+            "source": "github", "title": issue.get("title"), "url": issue.get("url"),
+            "score": issue.get("comments", 0), "relevance": 9,
+        } for issue in item.get("top_issues") or []]
+        candidate_id, is_new = await db.upsert_project_candidate(
+            topic=f"repository momentum: {item['full_name']}",
+            reason=(f"{item['stars']} звёзд; прирост {item['star_delta']} "
+                    f"({item['star_delta_per_day']}/день); открытых issues {item['open_issues']}; "
+                    f"сигналы: {kinds}"),
+            evidence=evidence, trend_run_id=0,
+            opportunity_key=f"repo:{item['platform']}:{item['repo_key']}",
+            opportunity_title=f"{item['full_name']} · потенциал переупаковки",
+            fingerprint=product_pipeline.fingerprint("repository-momentum", item["platform"], item["repo_key"]),
+            metrics={
+                "pain_score": min(10, round(item["open_issues"] / 10)),
+                "demand_score": min(10, round(math.log10(max(10, item["stars"])) * 2.5)),
+                "switching_score": min(10, round(item["star_delta_per_day"] / 3)),
+                "payment_score": 0, "buildability_score": 6,
+            },
+            claims=[{"claim": f"Рост и незакрытый спрос: {kinds}", "supported": True, "evidence_count": 1}],
+            score=int(item["score"]),
+            score_details={
+                "market_mode": "repository_momentum", "product_status": kinds,
+                "product_description": item.get("description") or "",
+                "why_attention": f"{item['stars']} stars; {item['stars_per_day']} stars/day since launch",
+                "why_stalled": f"{item['open_issues']} open issues; last activity {item['stale_days']} days ago",
+                "proposed_product": "Изучить top issues и узкий сегмент; не клонировать продукт целиком.",
+                "benchmark_takeaway": "Взять доказанный core workflow и проверить более узкую переупаковку.",
+                "feature_edge": "Определить после анализа наиболее поддержанных issues.",
+                "next_test": "Проверить top issues, конкурентов, лицензию и причины роста.",
+            },
+        )
+        if candidate_id:
+            await db.ensure_lifecycle(candidate_id)
+        if is_new:
+            candidate_ids.append(candidate_id)
+    payload["new_candidate_ids"] = candidate_ids
+    envelope = {"repository_momentum": payload}
+    if args.telegram and candidate_ids:
+        rows = [await db.get_project_candidate(candidate_id) for candidate_id in candidate_ids]
+        try:
+            sent = await notifier.send_telegram_text(_discovery_telegram(rows), chat_id=args.telegram_chat_id)
+            envelope["telegram"] = {"sent": True, "message_id": sent.get("result", {}).get("message_id")}
+        except Exception as exc:
+            envelope["telegram"] = {"sent": False, "error": str(exc)}
+    elif args.telegram:
+        envelope["telegram"] = {"sent": False, "reason": "no_new_candidates"}
+    _emit(envelope, args)
+    return _scheduled_exit_code(envelope, [])
 
 
 async def scout_market(args: argparse.Namespace) -> int:
@@ -1205,6 +1273,8 @@ def html_escape(value: str) -> str:
 
 
 def to_markdown(payload: dict) -> str:
+    if "repository_momentum" in payload:
+        return repository_momentum_to_markdown(payload["repository_momentum"])
     if "discovery" in payload:
         return discovery_to_markdown(payload["discovery"])
     if "release_package" in payload:
@@ -1389,6 +1459,13 @@ def discovery_to_markdown(payload: dict) -> str:
         hits = result.get("market_hits") or []
         lines.append(f"## {result.get('topic')}")
         lines.append("- Проверены линии: новый спрос · near-miss · успешные продукты")
+        unavailable = [
+            f"{name}={state.get('status')}"
+            for name, state in (radar_item.get("source_health") or {}).items()
+            if state.get("status") in {"error", "unconfigured", "empty"}
+        ]
+        if unavailable:
+            lines.append(f"- Ограничения источников: {', '.join(unavailable)}")
         if radar_item.get("candidate_id"):
             marker = "новый" if radar_item.get("candidate_is_new") else "уже известен"
             lines.append(f"- Новый спрос: кандидат #{radar_item.get('candidate_id')} ({marker})")
@@ -1548,6 +1625,37 @@ def market_opportunities_to_markdown(mode: str, topic: str, rows: list[dict]) ->
     return "\n".join(lines).rstrip() + "\n"
 
 
+def repository_momentum_to_markdown(payload: dict) -> str:
+    lines = [
+        "# Niche Scout: динамика репозиториев", "",
+        f"- Проверено репозиториев: {payload.get('repositories_checked', 0)}",
+        f"- Новых кандидатов: {len(payload.get('new_candidate_ids') or [])}",
+    ]
+    health = payload.get("source_health") or {}
+    lines.append("- Источники: " + ", ".join(
+        f"{name}={item.get('status')}" for name, item in health.items()
+    ))
+    labels = {
+        "star_burst": "резкий прирост звёзд", "fast_riser": "быстрый молодой проект",
+        "popular_underbuilt": "популярный, но недоработанный", "benchmark": "успешный ориентир",
+    }
+    for index, item in enumerate(payload.get("results") or [], 1):
+        kinds = ", ".join(labels.get(kind, kind) for kind in item.get("kinds") or [])
+        lines.extend([
+            "", f"## {index}. {item.get('full_name')} · {item.get('score')}/100",
+            f"- Тип: {kinds}",
+            f"- Что это: {item.get('description') or 'описание отсутствует'}",
+            f"- Звёзды: {item.get('stars')} · прирост: +{item.get('star_delta')} "
+            f"({item.get('star_delta_per_day')}/день) · с запуска: {item.get('stars_per_day')}/день",
+            f"- Открытые issues: {item.get('open_issues')} · последняя активность: {item.get('stale_days')} дней назад",
+            f"- Ссылка: {item.get('url')}",
+            "- Решение: сначала изучить top issues, лицензию и конкурентов; не копировать проект целиком.",
+        ])
+        for issue in item.get("top_issues") or []:
+            lines.append(f"  - Issue ({issue.get('comments', 0)} комментариев): [{issue.get('title')}]({issue.get('url')})")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def candidate_evaluation_to_markdown(candidate: dict, evaluation: dict) -> str:
     title = candidate.get("opportunity_title") or candidate.get("topic")
     lines = [
@@ -1654,7 +1762,7 @@ def daily_to_markdown(
         unhealthy = [
             f"{source}: {data.get('status')}"
             for source, data in (item.get("source_health") or {}).items()
-            if data.get("status") in {"error", "unconfigured"}
+            if data.get("status") in {"error", "unconfigured", "empty"}
         ]
         if unhealthy:
             lines.append(f"- Ограничения источников: {', '.join(unhealthy)}")
@@ -2165,6 +2273,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     retry_cmd.add_argument("--limit", type=int, default=3)
     retry_cmd.set_defaults(func=retry_classifications)
+
+    momentum_cmd = sub.add_parser(
+        "repo-momentum", help="Find fast-growing and underbuilt GitHub/GitLab repositories"
+    )
+    momentum_cmd.add_argument("--candidate-threshold", type=int, default=75)
+    momentum_cmd.add_argument("--telegram", action="store_true")
+    momentum_cmd.add_argument("--telegram-chat-id")
+    momentum_cmd.set_defaults(func=repo_momentum)
 
     scout_cmd = sub.add_parser("scout", help="Find winner-remix or near-miss products")
     scout_cmd.add_argument("mode", choices=["winners", "near-miss"])

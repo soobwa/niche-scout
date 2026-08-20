@@ -9,4 +9,4 @@ cd "$NICHE_SCOUT_DIR"
 
 # Re-load the route selected above and gradually drain old heuristic fallbacks.
 source "$SCRIPT_DIR/_env.sh"
-"$NICHE_SCOUT_DIR/venv/bin/python" niche_scout_cli.py retry-classifications --limit 3
+"$NICHE_SCOUT_DIR/venv/bin/python" niche_scout_cli.py retry-classifications --limit 10

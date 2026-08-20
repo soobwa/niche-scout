@@ -51,6 +51,7 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 {baseDir}/scripts/scout-winners.sh "teleprompter" --sources producthunt,trustmrr,appstore,github,reddit
 {baseDir}/scripts/scout-near-miss.sh "teleprompter" --sources producthunt,github,appstore,reddit,hackernews
 {baseDir}/scripts/discover-daily.sh --topics-per-day 3 --telegram
+{baseDir}/scripts/repo-momentum.sh --telegram
 {baseDir}/scripts/pipeline.sh 12
 {baseDir}/scripts/stage.sh 12 validated --project-path /root/project
 {baseDir}/scripts/release-pack.sh 12 --project-path /root/project
@@ -90,6 +91,12 @@ create a separate integration workflow or Telegram command.
 every day for fresh demand, near-miss products and winner-remix opportunities.
 It creates deduplicated candidates and sends Telegram only when a new candidate
 requires `/approve` or `/reject`.
+
+`repo-momentum.sh` runs a separate daily repository lane. It stores GitHub and
+GitLab star snapshots and distinguishes fast young projects, measured star
+bursts, successful benchmarks, and popular but underbuilt repositories. A first
+run is a baseline; measured growth requires a later snapshot. Only star bursts
+or strong underbuilt signals can create a decision candidate.
 
 Product stages are:
 `discovered → approved → validated → building → beta → release_ready →
@@ -133,13 +140,11 @@ notifications during that period. A pending candidate is also notified once.
 
 ## Platform LLM
 
-The scripts load OpenClaw's OpenRouter key from `/root/.openclaw/openclaw.json`
-when no explicit `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is already present.
-Niche Scout only permits OpenRouter model IDs ending in `:free`. The configured
-chain is `openai/gpt-oss-20b:free`, then `tencent/hy3:free`, then
-`nvidia/nemotron-nano-9b-v2:free`. A paid OpenRouter model is rejected before
-the network request. This keeps Niche Scout usable without duplicating secrets
-into the project folder.
+The scripts load the route selected by the daily model health check. NVIDIA NIM
+is preferred when its structured-output probe succeeds; OpenRouter is fallback.
+Niche Scout only permits `openrouter/free` or OpenRouter model IDs ending in
+`:free`, and catalog candidates must report zero pricing. A paid OpenRouter
+model is rejected before the network request.
 
 For Telegram reports, scripts first use explicit `TELEGRAM_BOT_TOKEN` /
 `TELEGRAM_REPORT_CHAT_ID`, then fall back to OpenClaw bridge variables

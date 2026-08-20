@@ -179,6 +179,31 @@ def choose_route(results: list[dict], previous: dict) -> dict | None:
     }
 
 
+def apply_primary_hysteresis(
+    proposed: dict | None, results: list[dict], previous: dict, failures_required: int = 2
+) -> tuple[dict | None, int]:
+    """Keep a failed primary for one check to avoid rotation on transient outages."""
+    previous_route = previous.get("route") or {}
+    previous_primary = previous_route.get("primary") or {}
+    if not previous_primary or not proposed:
+        return proposed, 0
+    current_result = next((
+        row for row in results
+        if row.get("provider") == previous_primary.get("provider")
+        and row.get("model") == previous_primary.get("model")
+    ), None)
+    if current_result and current_result.get("ok"):
+        return proposed, 0
+    if not current_result:
+        return proposed, int(previous.get("primary_failure_streak") or 0)
+    streak = int(previous.get("primary_failure_streak") or 0) + 1
+    if proposed.get("primary") != previous_primary and streak < failures_required:
+        retained = dict(previous_route)
+        retained["previous_primary"] = previous_primary
+        return retained, streak
+    return proposed, streak
+
+
 def write_outputs(state_path: Path, env_path: Path, payload: dict) -> None:
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_tmp = state_path.with_suffix(".tmp")
@@ -240,12 +265,14 @@ async def run(args: argparse.Namespace) -> int:
             except Exception as exc:
                 results.append({"provider": "openrouter", "model": "catalog", "ok": False, "latency_ms": 0, "error": str(exc)[:240]})
 
-    route = choose_route(results, previous)
+    proposed = choose_route(results, previous)
+    route, failure_streak = apply_primary_hysteresis(proposed, results, previous)
     old_route = previous.get("route")
     payload = {
         "checked_at": datetime.now(UTC).isoformat(),
         "route": route or previous.get("route"),
         "rotation_applied": bool(route and route.get("primary") != (old_route or {}).get("primary")),
+        "primary_failure_streak": failure_streak,
         "results": results,
     }
     if not payload["route"]:

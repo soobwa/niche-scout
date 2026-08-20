@@ -1,0 +1,10 @@
+[Unit]
+Description=Scan repository momentum every day
+
+[Timer]
+OnCalendar=*-*-* 10:40:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

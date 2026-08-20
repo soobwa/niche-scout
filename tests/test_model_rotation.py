@@ -39,6 +39,31 @@ class ModelRotationTests(unittest.TestCase):
         previous = {"route": {"primary": {"provider": "nvidia", "model": "nvidia/current"}}}
         self.assertIsNone(model_rotation.choose_route([], previous))
 
+    def test_transient_primary_failure_does_not_rotate(self):
+        previous = {"route": {"primary": {"provider": "nvidia", "model": "large"}}}
+        proposed = {"primary": {"provider": "nvidia", "model": "small"}, "fallbacks": []}
+        results = [
+            {"provider": "nvidia", "model": "large", "ok": False},
+            {"provider": "nvidia", "model": "small", "ok": True},
+        ]
+        route, streak = model_rotation.apply_primary_hysteresis(proposed, results, previous)
+        self.assertEqual("large", route["primary"]["model"])
+        self.assertEqual(1, streak)
+
+    def test_second_primary_failure_rotates(self):
+        previous = {
+            "route": {"primary": {"provider": "nvidia", "model": "large"}},
+            "primary_failure_streak": 1,
+        }
+        proposed = {"primary": {"provider": "nvidia", "model": "small"}, "fallbacks": []}
+        results = [
+            {"provider": "nvidia", "model": "large", "ok": False},
+            {"provider": "nvidia", "model": "small", "ok": True},
+        ]
+        route, streak = model_rotation.apply_primary_hysteresis(proposed, results, previous)
+        self.assertEqual("small", route["primary"]["model"])
+        self.assertEqual(2, streak)
+
 
 if __name__ == "__main__":
     unittest.main()

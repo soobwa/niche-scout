@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Niche Scout integrations weekly
+
+[Timer]
+OnCalendar=Sun *-*-* 08:45:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
