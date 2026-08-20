@@ -34,10 +34,11 @@ LLM_MAX_ATTEMPTS = max(1, int(os.getenv("LLM_MAX_ATTEMPTS", "1")))
 # auto | anthropic | openai
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "auto").lower()
 
-# Reddit (optional — falls back to RSS if not set)
+# Reddit access must be explicitly approved under Reddit's current policy.
 REDDIT_CLIENT_ID = os.getenv("REDDIT_CLIENT_ID", "")
 REDDIT_CLIENT_SECRET = os.getenv("REDDIT_CLIENT_SECRET", "")
 REDDIT_USER_AGENT = os.getenv("REDDIT_USER_AGENT", "niche-scout/1.0")
+REDDIT_ACCESS_APPROVED = os.getenv("REDDIT_ACCESS_APPROVED", "").lower() in {"1", "true", "yes"}
 
 # GitHub (optional — raises rate limit from 60 to 5000 req/hr)
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
@@ -60,6 +61,6 @@ MIN_GITHUB_OPEN_ISSUES = int(os.getenv("MIN_GITHUB_OPEN_ISSUES", "10"))
 OUTPUT_LANGUAGE = os.getenv("OUTPUT_LANGUAGE", "ru").lower()
 DEFAULT_SOURCES = [
     s.strip()
-    for s in os.getenv("NICHE_SCOUT_SOURCES", "reddit,appstore,hackernews,github,github_discussions,devto,stackoverflow").split(",")
+    for s in os.getenv("NICHE_SCOUT_SOURCES", "appstore,hackernews,github,github_discussions,gitlab,npm,cratesio,devto,stackoverflow").split(",")
     if s.strip()
 ]

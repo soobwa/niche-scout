@@ -154,6 +154,25 @@ async def init_db():
             )
         """)
         await db.execute("""
+            CREATE TABLE IF NOT EXISTS digital_products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                candidate_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                product_type TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'draft',
+                price_cents INTEGER DEFAULT 0,
+                currency TEXT DEFAULT 'USD',
+                package_path TEXT NOT NULL,
+                manifest TEXT DEFAULT '{}',
+                platform TEXT,
+                external_id TEXT,
+                external_url TEXT,
+                created_at TEXT DEFAULT (datetime('now')),
+                updated_at TEXT DEFAULT (datetime('now')),
+                FOREIGN KEY(candidate_id) REFERENCES project_candidates(id)
+            )
+        """)
+        await db.execute("""
             CREATE INDEX IF NOT EXISTS idx_repository_snapshots_lookup
             ON repository_snapshots(platform, repo_key, captured_at DESC)
         """)
@@ -867,6 +886,48 @@ async def save_repository_snapshot(repo: dict) -> dict | None:
         ))
         await db.commit()
         return dict(previous) if previous else None
+
+
+async def save_digital_product(
+    *, candidate_id: int, title: str, product_type: str, price_cents: int,
+    currency: str, package_path: str, manifest: dict,
+) -> int:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("""
+            INSERT INTO digital_products(
+                candidate_id, title, product_type, price_cents, currency,
+                package_path, manifest
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            candidate_id, title, product_type, price_cents, currency,
+            package_path, json.dumps(manifest, ensure_ascii=False),
+        ))
+        await db.commit()
+        return int(cursor.lastrowid)
+
+
+async def get_digital_product(product_id: int) -> dict | None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cursor = await db.execute("SELECT * FROM digital_products WHERE id = ?", (product_id,))
+        row = await cursor.fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item["manifest"] = json.loads(item.get("manifest") or "{}")
+        return item
+
+
+async def mark_digital_product_platform(
+    product_id: int, *, platform: str, external_id: str, external_url: str = ""
+) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""
+            UPDATE digital_products SET status = 'platform_draft', platform = ?,
+                external_id = ?, external_url = ?, updated_at = datetime('now')
+            WHERE id = ?
+        """, (platform, external_id, external_url, product_id))
+        await db.commit()
 
 
 async def upsert_project_candidate(

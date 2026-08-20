@@ -480,6 +480,9 @@ async def cmd_sources(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "github_discussions": "🐙",
         "devto": "📝",
         "stackoverflow": "🔧",
+        "gitlab": "🦊",
+        "npm": "📦",
+        "cratesio": "📦",
     }
 
     lines = [f"📊 *Лучшие источники по теме:* `{md(topic)}`\n"]

@@ -28,6 +28,8 @@ x_bearer_token = env.get("X_BEARER_TOKEN") or ""
 producthunt_token = env.get("PRODUCTHUNT_TOKEN") or ""
 trustmrr_api_url = env.get("TRUSTMRR_API_URL") or ""
 trustmrr_token = env.get("TRUSTMRR_TOKEN") or ""
+shopify_store = env.get("SHOPIFY_STORE_DOMAIN") or ""
+shopify_token = env.get("SHOPIFY_ADMIN_ACCESS_TOKEN") or ""
 try:
     route = (json.load(open(sys.argv[2])).get("route") or {})
 except (OSError, ValueError):
@@ -90,6 +92,10 @@ if trustmrr_api_url:
     print("export TRUSTMRR_API_URL=" + shlex.quote(trustmrr_api_url))
 if trustmrr_token:
     print("export TRUSTMRR_TOKEN=" + shlex.quote(trustmrr_token))
+if shopify_store:
+    print("export SHOPIFY_STORE_DOMAIN=" + shlex.quote(shopify_store))
+if shopify_token:
+    print("export SHOPIFY_ADMIN_ACCESS_TOKEN=" + shlex.quote(shopify_token))
 PY
   )"
 fi

@@ -209,7 +209,12 @@ def parse_json(raw: str) -> Any:
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError:
-        pass
+        try:
+            # Some OpenAI-compatible free models emit literal newlines inside
+            # JSON strings. Python can safely decode those in non-strict mode.
+            return json.loads(cleaned, strict=False)
+        except json.JSONDecodeError:
+            pass
 
     # Be tolerant of short prefaces or trailing notes from weaker models.
     obj_match = re.search(r"(\{.*\})", cleaned, flags=re.S)
@@ -218,7 +223,7 @@ def parse_json(raw: str) -> Any:
     if not matches:
         raise
     matches.sort(key=lambda m: m.start())
-    return json.loads(matches[0].group(1))
+    return json.loads(matches[0].group(1), strict=False)
 
 
 async def complete_json(**kwargs: Any) -> Any:

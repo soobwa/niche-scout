@@ -60,7 +60,7 @@ nano .env   # или vim .env
 - `ALLOWED_USER_IDS` — твой Telegram ID (узнать: @userinfobot)
 
 Опционально (рекомендуется для лучших результатов):
-- `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` — регистрация на reddit.com/prefs/apps
+- `REDDIT_ACCESS_APPROVED=true` + Reddit credentials — только после письменного одобрения Reddit Data API для этого use case
 - `GITHUB_TOKEN` — github.com/settings/tokens (только public repo scope)
 - `APPSTORE_COUNTRY` — страна App Store для отзывов, по умолчанию `us`
 
@@ -107,7 +107,10 @@ sudo systemctl status niche-scout
 
 ```
 collectors/
-  reddit.py      — Reddit RSS (анонимно) или PRAW (с ключами)
+  reddit.py      — PRAW только после одобрения Reddit Data API
+  gitlab.py      — заброшенные публичные проекты и открытые issues GitLab
+  npm.py         — популярные npm-пакеты без свежих релизов
+  cratesio.py    — востребованные, но давно не обновлявшиеся Rust crates
   appstore.py    — App Store поиск конкурентов + 1-3 star reviews
   hackernews.py  — Algolia HN API (бесплатно, без ключей)
   github.py      — GitHub REST API (заброшенные репо + feature requests)

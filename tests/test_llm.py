@@ -4,6 +4,9 @@ from llm import LLMConfigError, _complete_openai_compatible, parse_json
 
 
 class OpenRouterSafetyTests(unittest.IsolatedAsyncioTestCase):
+    def test_json_parser_accepts_literal_newline_from_free_model(self):
+        self.assertEqual({"body": "line one\nline two"}, parse_json('{"body":"line one\nline two"}'))
+
     async def test_paid_openrouter_model_is_rejected_before_request(self):
         with self.assertRaises(LLMConfigError):
             await _complete_openai_compatible(

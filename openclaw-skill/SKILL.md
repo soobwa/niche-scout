@@ -10,7 +10,7 @@ description: >
 # Niche Scout
 
 Niche Scout collects public signals from Reddit, App Store reviews, Hacker News,
-GitHub issues/repos, GitHub Discussions, Dev.to, and Stack Overflow, classifies them as
+GitHub issues/repos, GitHub Discussions, GitLab, npm, crates.io, Dev.to, and Stack Overflow, classifies them as
 Pain/Fear/Need/Objection, then generates product opportunities:
 
 - `revive_oss` — abandoned open-source project with live demand
@@ -22,7 +22,7 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 
 ```bash
 {baseDir}/scripts/scan.sh "teleprompter"
-{baseDir}/scripts/scan.sh "teleprompter app" --sources reddit,appstore,github,stackoverflow,hackernews --limit 120
+{baseDir}/scripts/scan.sh "teleprompter app" --sources appstore,github,github_discussions,stackoverflow,hackernews --limit 120
 {baseDir}/scripts/scan.sh "self-hosted analytics" --sources reddit,hackernews,github,github_discussions,stackoverflow --limit 120
 {baseDir}/scripts/collect.sh "open source figma" --sources github,github_discussions,hackernews,stackoverflow --limit 30
 {baseDir}/scripts/watch.sh "teleprompter" --sources github,stackoverflow,hackernews --priority 8
@@ -49,9 +49,11 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 {baseDir}/scripts/translate-ideas.sh --limit 20
 {baseDir}/scripts/sources.sh "teleprompter" --limit 20
 {baseDir}/scripts/scout-winners.sh "teleprompter" --sources producthunt,trustmrr,appstore,github,reddit
-{baseDir}/scripts/scout-near-miss.sh "teleprompter" --sources producthunt,github,appstore,reddit,hackernews
+{baseDir}/scripts/scout-near-miss.sh "teleprompter" --sources producthunt,github,gitlab,appstore,hackernews
 {baseDir}/scripts/discover-daily.sh --topics-per-day 3 --telegram
 {baseDir}/scripts/repo-momentum.sh --telegram
+{baseDir}/scripts/digital-product.sh 12 --type guide --price 9
+{baseDir}/scripts/digital-publish.sh 1 --platform shopify --confirm-draft
 {baseDir}/scripts/pipeline.sh 12
 {baseDir}/scripts/stage.sh 12 validated --project-path /root/project
 {baseDir}/scripts/release-pack.sh 12 --project-path /root/project
@@ -97,6 +99,23 @@ GitLab star snapshots and distinguishes fast young projects, measured star
 bursts, successful benchmarks, and popular but underbuilt repositories. A first
 run is a baseline; measured growth requires a later snapshot. Only star bursts
 or strong underbuilt signals can create a decision candidate.
+
+Reddit is not a default source. Its collector must remain disabled unless Reddit
+has explicitly approved this use case and `REDDIT_ACCESS_APPROVED=true` is set
+with valid Data API credentials. Do not use RSS, browser automation, proxies, or
+third-party archives to bypass a denied data-access request.
+
+`digital-product.sh` creates an evidence-backed PDF guide package only from an
+evaluated GO/ALPHA_GO or documented candidate. The package includes the PDF,
+editable Markdown, listing metadata, source links, a manifest and a human
+publication checklist. `digital-publish.sh` may create a Shopify DRAFT only
+after `--confirm-draft`; it never publishes a product or attaches a download
+automatically. Gumroad and Lemon Squeezy use the generated manual-upload bundle.
+Generated copy is not considered fact-checked: free models can invert a feature
+gap into a claim that the feature already exists. Before any marketplace action,
+compare product and competitor claims with every URL in `content.md`, correct the
+editable Markdown, regenerate the PDF, and record human approval. Never describe
+the package as ready for sale merely because automated format checks passed.
 
 Product stages are:
 `discovered → approved → validated → building → beta → release_ready →

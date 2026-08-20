@@ -23,6 +23,7 @@ from typing import Iterable
 import analyzer
 import config as app_config
 import database as db
+import digital_products
 import notifier
 import opportunities
 import market_scout
@@ -36,10 +37,13 @@ from collectors import (
     devto,
     github,
     github_discussions,
+    gitlab,
     hackernews,
+    npm,
     producthunt,
     reddit,
     stackoverflow,
+    cratesio,
     trustmrr,
     x,
 )
@@ -54,6 +58,10 @@ COLLECTORS = {
     "github": github.collect,
     "github_discussions": github_discussions.collect,
     "gh_discussions": github_discussions.collect,
+    "gitlab": gitlab.collect,
+    "npm": npm.collect,
+    "cratesio": cratesio.collect,
+    "crates": cratesio.collect,
     "devto": devto.collect,
     "stackoverflow": stackoverflow.collect,
     "so": stackoverflow.collect,
@@ -206,6 +214,66 @@ async def repo_momentum(args: argparse.Namespace) -> int:
         envelope["telegram"] = {"sent": False, "reason": "no_new_candidates"}
     _emit(envelope, args)
     return _scheduled_exit_code(envelope, [])
+
+
+async def create_digital_product(args: argparse.Namespace) -> int:
+    await db.init_db()
+    _reset_runtime_status()
+    candidate = await db.get_project_candidate(args.id)
+    if not candidate:
+        print(f"Candidate not found: {args.id}", file=sys.stderr)
+        return 1
+    if candidate.get("status") not in {"evaluated", "documented"}:
+        print("Candidate must be evaluated or documented first", file=sys.stderr)
+        return 2
+    if candidate.get("verdict") not in {"GO", "ALPHA_GO"} and not args.force:
+        print(f"Candidate verdict is {candidate.get('verdict')}; use --force only after review", file=sys.stderr)
+        return 3
+    content = await digital_products.generate(candidate, args.type)
+    errors = digital_products.validate(content, candidate.get("evidence") or [])
+    if errors:
+        _emit({"digital_product": {"created": False, "quality_errors": errors}}, args)
+        return 4
+    manifest = digital_products.write_package(
+        candidate, content, Path(args.output_root),
+        price_cents=round(args.price * 100), currency=args.currency.upper(),
+    )
+    product_id = await db.save_digital_product(
+        candidate_id=args.id, title=content["title"], product_type=args.type,
+        price_cents=round(args.price * 100), currency=args.currency.upper(),
+        package_path=manifest["package"], manifest=manifest,
+    )
+    manifest["digital_product_id"] = product_id
+    Path(manifest["package"], "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    _emit({"digital_product": manifest, "llm_status": _runtime_status()}, args)
+    return 0
+
+
+async def publish_digital_product(args: argparse.Namespace) -> int:
+    await db.init_db()
+    product = await db.get_digital_product(args.id)
+    if not product:
+        print(f"Digital product not found: {args.id}", file=sys.stderr)
+        return 1
+    if not args.confirm_draft:
+        print("Refusing marketplace API call without --confirm-draft", file=sys.stderr)
+        return 2
+    if args.platform != "shopify":
+        print("This platform does not support safe API product creation; use the generated package", file=sys.stderr)
+        return 3
+    remote = await digital_products.create_shopify_draft(product, product["manifest"])
+    await db.mark_digital_product_platform(
+        args.id, platform="shopify", external_id=remote.get("id") or "",
+        external_url="",
+    )
+    _emit({"digital_product_publish": {
+        "id": args.id, "platform": "shopify", "status": "DRAFT",
+        "external_id": remote.get("id"), "handle": remote.get("handle"),
+        "next_action": "Attach the PDF in Digital Downloads, set price, test checkout, then publish manually.",
+    }}, args)
+    return 0
 
 
 async def scout_market(args: argparse.Namespace) -> int:
@@ -511,6 +579,12 @@ collect_posts.last_health = {}
 
 def _missing_source_config(source: str) -> str:
     requirements = {
+        "reddit": (
+            app_config.REDDIT_ACCESS_APPROVED
+            and app_config.REDDIT_CLIENT_ID
+            and app_config.REDDIT_CLIENT_SECRET,
+            "одобренный Reddit Data API доступ (REDDIT_ACCESS_APPROVED=true + credentials)",
+        ),
         "producthunt": (app_config.PRODUCTHUNT_TOKEN, "PRODUCTHUNT_TOKEN"),
         "x": (app_config.X_BEARER_TOKEN, "X_BEARER_TOKEN"),
         "twitter": (app_config.X_BEARER_TOKEN, "X_BEARER_TOKEN"),
@@ -1088,6 +1162,7 @@ def _parse_sources(raw: str | None) -> list[str]:
             "ios": "appstore",
             "so": "stackoverflow",
             "gh_discussions": "github_discussions",
+            "crates": "cratesio",
             "ph": "producthunt",
             "twitter": "x",
         }.get(value, value)
@@ -1273,6 +1348,22 @@ def html_escape(value: str) -> str:
 
 
 def to_markdown(payload: dict) -> str:
+    if "digital_product" in payload:
+        item = payload["digital_product"]
+        if not item.get("created", True):
+            return "# Цифровой продукт не создан\n\n" + "\n".join(f"- {error}" for error in item.get("quality_errors") or []) + "\n"
+        listing = item.get("listing") or {}
+        return "\n".join([
+            "# Цифровой продукт подготовлен", "",
+            f"- ID: {item.get('digital_product_id')}", f"- Название: {listing.get('title')}",
+            f"- Аудитория: {listing.get('audience')}",
+            f"- Цена: {listing.get('price_cents', 0) / 100:.2f} {listing.get('currency')}",
+            f"- PDF: {item.get('pdf')}", f"- Пакет: {item.get('package')}",
+            "- Статус: draft; требуется проверка человеком",
+        ]) + "\n"
+    if "digital_product_publish" in payload:
+        item = payload["digital_product_publish"]
+        return "\n".join(["# Черновик товара создан", "", f"- Площадка: {item.get('platform')}", f"- Статус: {item.get('status')}", f"- External ID: {item.get('external_id')}", f"- Следующий шаг: {item.get('next_action')}"]) + "\n"
     if "repository_momentum" in payload:
         return repository_momentum_to_markdown(payload["repository_momentum"])
     if "discovery" in payload:
@@ -1913,6 +2004,9 @@ def _source_label(source) -> str:
         "hackernews": "Hacker News",
         "github": "GitHub",
         "github_discussions": "GitHub Discussions",
+        "gitlab": "GitLab",
+        "npm": "npm",
+        "cratesio": "crates.io",
         "devto": "Dev.to",
         "stackoverflow": "Stack Overflow",
         "producthunt": "Product Hunt",
@@ -2256,14 +2350,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     scan = sub.add_parser("scan", help="Collect posts and generate ideas")
     scan.add_argument("topic")
-    scan.add_argument("--sources", help="Comma-separated sources: reddit,appstore,hackernews,github,github_discussions,devto,stackoverflow,producthunt,x,trustmrr")
+    scan.add_argument("--sources", help="Comma-separated sources: appstore,hackernews,github,github_discussions,gitlab,npm,cratesio,devto,stackoverflow,producthunt,x,trustmrr; reddit requires approval")
     scan.add_argument("--limit", type=int, default=220, help="Max total posts sent to analysis")
     scan.add_argument("--source-limit", type=int, default=15)
     scan.set_defaults(func=scan_topic)
 
     collect = sub.add_parser("collect", help="Collect posts without LLM analysis")
     collect.add_argument("topic")
-    collect.add_argument("--sources", help="Comma-separated sources: reddit,appstore,hackernews,github,github_discussions,devto,stackoverflow,producthunt,x,trustmrr")
+    collect.add_argument("--sources", help="Comma-separated sources: appstore,hackernews,github,github_discussions,gitlab,npm,cratesio,devto,stackoverflow,producthunt,x,trustmrr; reddit requires approval")
     collect.add_argument("--limit", type=int, default=100)
     collect.set_defaults(func=collect_only)
 
@@ -2282,6 +2376,21 @@ def build_parser() -> argparse.ArgumentParser:
     momentum_cmd.add_argument("--telegram-chat-id")
     momentum_cmd.set_defaults(func=repo_momentum)
 
+    digital_cmd = sub.add_parser("digital-product", help="Create an evidence-backed PDF guide package")
+    digital_cmd.add_argument("id", type=int, help="Candidate ID")
+    digital_cmd.add_argument("--type", choices=["guide", "mini-book", "checklist"], default="guide")
+    digital_cmd.add_argument("--price", type=float, default=9.0)
+    digital_cmd.add_argument("--currency", default="USD")
+    digital_cmd.add_argument("--output-root", default="reports/digital-products")
+    digital_cmd.add_argument("--force", action="store_true")
+    digital_cmd.set_defaults(func=create_digital_product)
+
+    publish_digital_cmd = sub.add_parser("digital-publish", help="Create a marketplace draft after explicit approval")
+    publish_digital_cmd.add_argument("id", type=int, help="Digital product ID")
+    publish_digital_cmd.add_argument("--platform", choices=["shopify", "gumroad", "lemonsqueezy"], required=True)
+    publish_digital_cmd.add_argument("--confirm-draft", action="store_true")
+    publish_digital_cmd.set_defaults(func=publish_digital_product)
+
     scout_cmd = sub.add_parser("scout", help="Find winner-remix or near-miss products")
     scout_cmd.add_argument("mode", choices=["winners", "near-miss"])
     scout_cmd.add_argument("topic")
@@ -2297,7 +2406,7 @@ def build_parser() -> argparse.ArgumentParser:
     discover_cmd.add_argument("--topics-per-day", type=int, default=3)
     discover_cmd.add_argument(
         "--sources",
-        default="github,appstore,producthunt,reddit,hackernews",
+        default="github,github_discussions,gitlab,npm,cratesio,appstore,producthunt,hackernews,devto,stackoverflow",
         help="Comma-separated discovery sources",
     )
     discover_cmd.add_argument("--limit", type=int, default=100)
