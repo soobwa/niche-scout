@@ -8,4 +8,3 @@ Type=oneshot
 WorkingDirectory=/root/niche-scout
 ExecStart=/opt/openclaw/skills/niche-scout/scripts/integration-health.sh
 TimeoutStartSec=5min
-

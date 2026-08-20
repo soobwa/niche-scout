@@ -8,4 +8,3 @@ Type=oneshot
 WorkingDirectory=/root/niche-scout
 ExecStart=/opt/openclaw/skills/niche-scout/scripts/repo-momentum.sh --telegram
 TimeoutStartSec=10min
-
