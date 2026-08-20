@@ -39,6 +39,10 @@ REDDIT_CLIENT_ID = os.getenv("REDDIT_CLIENT_ID", "")
 REDDIT_CLIENT_SECRET = os.getenv("REDDIT_CLIENT_SECRET", "")
 REDDIT_USER_AGENT = os.getenv("REDDIT_USER_AGENT", "niche-scout/1.0")
 REDDIT_ACCESS_APPROVED = os.getenv("REDDIT_ACCESS_APPROVED", "").lower() in {"1", "true", "yes"}
+REDDIT_SUBREDDITS = [
+    value.strip() for value in os.getenv("REDDIT_SUBREDDITS", "").split(",") if value.strip()
+]
+REDDIT_RETENTION_DAYS = max(1, min(30, int(os.getenv("REDDIT_RETENTION_DAYS", "30"))))
 
 # GitHub (optional — raises rate limit from 60 to 5000 req/hr)
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")

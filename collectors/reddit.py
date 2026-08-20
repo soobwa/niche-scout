@@ -4,16 +4,8 @@ import asyncio
 from config import (
     REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET,
     REDDIT_USER_AGENT, REDDIT_ACCESS_APPROVED,
-    MAX_POSTS_PER_SOURCE, MIN_SCORE_THRESHOLD,
+    REDDIT_SUBREDDITS, MAX_POSTS_PER_SOURCE, MIN_SCORE_THRESHOLD,
 )
-
-# Subreddits known for product discussions and complaints
-PRODUCT_SUBREDDITS = [
-    "SaaS", "Entrepreneur", "startups", "SideProject",
-    "productivity", "software", "webdev", "programming",
-    "smallbusiness", "Indiehackers", "nocode", "selfhosted",
-    "opensource", "MachineLearning", "artificial",
-]
 
 # Search templates that surface pain points and gaps
 SEARCH_TEMPLATES = [
@@ -34,12 +26,13 @@ async def collect(topic: str) -> list[dict]:
     """Collect through PRAW only after Reddit has approved this use case."""
     if not REDDIT_ACCESS_APPROVED:
         return []
-    if not (REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET):
+    if not (REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET and REDDIT_SUBREDDITS):
         return []
     posts = []
     tasks = [
-        asyncio.to_thread(_fetch_praw_sync, template.format(topic=topic))
-        for template in SEARCH_TEMPLATES[:6]
+        asyncio.to_thread(_fetch_praw_sync, subreddit, template.format(topic=topic))
+        for subreddit in REDDIT_SUBREDDITS
+        for template in SEARCH_TEMPLATES[:3]
     ]
     results = await asyncio.gather(*tasks, return_exceptions=True)
     for result in results:
@@ -57,7 +50,7 @@ async def collect(topic: str) -> list[dict]:
     return unique[:MAX_POSTS_PER_SOURCE]
 
 
-def _fetch_praw_sync(query: str) -> list[dict]:
+def _fetch_praw_sync(subreddit: str, query: str) -> list[dict]:
     """Synchronous wrapper used with asyncio.to_thread."""
     try:
         import praw
@@ -68,22 +61,16 @@ def _fetch_praw_sync(query: str) -> list[dict]:
             check_for_async=False,
         )
         results = []
-        for submission in reddit.subreddit("all").search(
-            query, sort="relevance", time_filter="year", limit=25
+        for submission in reddit.subreddit(subreddit).search(
+            query, sort="relevance", time_filter="month", limit=25
         ):
             if submission.score < MIN_SCORE_THRESHOLD:
                 continue
-            submission.comments.replace_more(limit=0)
-            comments_text = " | ".join(
-                c.body[:200]
-                for c in submission.comments.list()[:5]
-                if hasattr(c, "body")
-            )
             results.append({
                 "source": "reddit",
                 "external_id": f"reddit_{submission.id}",
                 "title": submission.title,
-                "body": (submission.selftext or "")[:800] + " " + comments_text,
+                "body": (submission.selftext or "")[:800],
                 "url": f"https://reddit.com{submission.permalink}",
                 "score": submission.score,
             })

@@ -77,8 +77,9 @@ async def run_topic(
         sum(int(post.get("relevance") or 0) for post in classified) / len(classified)
         if classified else 0
     )
-    top_sources = _top_sources(classified, limit=10)
-    top_keywords = _top_keywords(topic, high_relevance or classified, limit=12)
+    non_reddit = [post for post in classified if post.get("source") != "reddit"]
+    top_sources = _top_sources(non_reddit, limit=10)
+    top_keywords = _top_keywords(topic, high_relevance or non_reddit, limit=12)
     new_signal_origins = {signal_origin(post) for post in new_high_relevance}
     model_quality_ok = _model_quality_ok(heuristic_classifications, len(classified))
     cluster_runs = opportunities.cluster_posts(topic, high_relevance)

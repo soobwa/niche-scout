@@ -87,6 +87,21 @@ async def classify_post(title: str, body: str, topic: str = "") -> tuple[str, in
 
 async def classify_batch(posts: list[dict], topic: str = "") -> list[tuple[str, int]]:
     """Classify posts, recursively shrinking malformed batches before fallback."""
+    # Reddit content is never sent to a third-party LLM. Its limited metadata is
+    # classified locally under the documented Reddit data-use policy.
+    if any(post.get("source") == "reddit" for post in posts):
+        results = []
+        non_reddit = [post for post in posts if post.get("source") != "reddit"]
+        remote_labels = await classify_batch(non_reddit, topic) if non_reddit else []
+        remote_iter = iter(remote_labels)
+        for post in posts:
+            if post.get("source") == "reddit":
+                RUNTIME_STATS["heuristic_classifications"] += 1
+                category, relevance = _heuristic_classify(post.get("title", ""), post.get("body", ""))
+                results.append((category, min(5, relevance)))
+            else:
+                results.append(next(remote_iter))
+        return results
     if RUNTIME_STATS["circuit_open"]:
         await save_classification_retry(topic, posts, "LLM circuit breaker open")
         RUNTIME_STATS["classification_retries"] += 1
@@ -291,6 +306,7 @@ async def synthesize_ideas(topic: str, posts: list[dict]) -> list[dict]:
     Given classified posts, ask Claude to generate product opportunity briefs.
     Returns list of idea dicts (not yet saved to DB).
     """
+    posts = [post for post in posts if post.get("source") != "reddit"]
     if not posts:
         return []
 
@@ -306,8 +322,13 @@ async def synthesize_ideas(topic: str, posts: list[dict]) -> list[dict]:
 
     def fmt(lst, n=15):
         return "\n".join(
-            f"- [{p['source']}] score={p.get('score', 0)} rel={p.get('relevance', 0)} "
-            f"{p['title']}: {(p.get('body') or '')[:180]} ({p.get('url', '')})"
+            (
+                f"- [reddit/local-only] category={p.get('category')} "
+                f"score={p.get('score', 0)} rel={p.get('relevance', 0)}"
+                if p.get("source") == "reddit" else
+                f"- [{p['source']}] score={p.get('score', 0)} rel={p.get('relevance', 0)} "
+                f"{p['title']}: {(p.get('body') or '')[:180]} ({p.get('url', '')})"
+            )
             for p in sorted(lst, key=rank_key, reverse=True)[:n]
         )
 

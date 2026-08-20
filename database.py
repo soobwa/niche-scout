@@ -7,7 +7,7 @@ import aiosqlite
 import hashlib
 import json
 import os
-from config import DB_PATH
+from config import DB_PATH, REDDIT_RETENTION_DAYS
 
 
 async def init_db():
@@ -414,6 +414,21 @@ async def save_post(source: str, external_id: str, topic: str,
             return cursor.lastrowid if inserted else None
         except Exception:
             return None
+
+
+async def purge_reddit_data(*, all_data: bool = False) -> int:
+    """Delete Reddit-derived rows on request or after the retention window."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        if all_data:
+            cursor = await db.execute("DELETE FROM raw_posts WHERE source = 'reddit'")
+        else:
+            cursor = await db.execute(
+                "DELETE FROM raw_posts WHERE source = 'reddit' "
+                "AND created_at < datetime('now', ?)",
+                (f"-{REDDIT_RETENTION_DAYS} days",),
+            )
+        await db.commit()
+        return max(0, cursor.rowcount)
 
 
 async def get_post_id(source: str, external_id: str, topic: str) -> int | None:

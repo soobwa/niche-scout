@@ -251,6 +251,13 @@ async def create_digital_product(args: argparse.Namespace) -> int:
     return 0
 
 
+async def purge_reddit(args: argparse.Namespace) -> int:
+    await db.init_db()
+    deleted = await db.purge_reddit_data(all_data=args.all)
+    _emit({"reddit_purge": {"deleted": deleted, "scope": "all" if args.all else "expired"}}, args)
+    return 0
+
+
 async def publish_digital_product(args: argparse.Namespace) -> int:
     await db.init_db()
     product = await db.get_digital_product(args.id)
@@ -530,6 +537,7 @@ async def publish_github(args: argparse.Namespace) -> int:
 
 
 async def collect_posts(topic: str, raw_sources: str | None) -> tuple[list[dict], dict]:
+    await db.purge_reddit_data()
     sources = _parse_sources(raw_sources)
     print(f"Collecting topic: {topic}", file=sys.stderr)
     print(f"Sources: {', '.join(sources)}", file=sys.stderr)
@@ -582,8 +590,9 @@ def _missing_source_config(source: str) -> str:
         "reddit": (
             app_config.REDDIT_ACCESS_APPROVED
             and app_config.REDDIT_CLIENT_ID
-            and app_config.REDDIT_CLIENT_SECRET,
-            "одобренный Reddit Data API доступ (REDDIT_ACCESS_APPROVED=true + credentials)",
+            and app_config.REDDIT_CLIENT_SECRET
+            and app_config.REDDIT_SUBREDDITS,
+            "одобренный Reddit Data API доступ, credentials и REDDIT_SUBREDDITS",
         ),
         "producthunt": (app_config.PRODUCTHUNT_TOKEN, "PRODUCTHUNT_TOKEN"),
         "x": (app_config.X_BEARER_TOKEN, "X_BEARER_TOKEN"),
@@ -1187,7 +1196,7 @@ def _dedupe_posts(posts: Iterable[dict]) -> list[dict]:
 
 def _top_posts(posts: Iterable[dict], limit: int) -> list[dict]:
     ranked = sorted(
-        posts,
+        (post for post in posts if post.get("source") != "reddit"),
         key=lambda p: (int(p.get("relevance") or 0), int(p.get("score") or 0)),
         reverse=True,
     )
@@ -1348,6 +1357,9 @@ def html_escape(value: str) -> str:
 
 
 def to_markdown(payload: dict) -> str:
+    if "reddit_purge" in payload:
+        item = payload["reddit_purge"]
+        return f"# Reddit data purge\n\n- Deleted rows: {item.get('deleted', 0)}\n- Scope: {item.get('scope')}\n"
     if "digital_product" in payload:
         item = payload["digital_product"]
         if not item.get("created", True):
@@ -2384,6 +2396,10 @@ def build_parser() -> argparse.ArgumentParser:
     digital_cmd.add_argument("--output-root", default="reports/digital-products")
     digital_cmd.add_argument("--force", action="store_true")
     digital_cmd.set_defaults(func=create_digital_product)
+
+    reddit_purge_cmd = sub.add_parser("purge-reddit", help="Delete expired or all stored Reddit rows")
+    reddit_purge_cmd.add_argument("--all", action="store_true", help="Delete all Reddit-derived rows")
+    reddit_purge_cmd.set_defaults(func=purge_reddit)
 
     publish_digital_cmd = sub.add_parser("digital-publish", help="Create a marketplace draft after explicit approval")
     publish_digital_cmd.add_argument("id", type=int, help="Digital product ID")

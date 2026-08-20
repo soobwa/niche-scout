@@ -1,7 +1,14 @@
-# 🔍 Niche Scout
+# Niche Scout
+
+Open-source, operator-run product opportunity research from public APIs.
+
+**Reddit access is disabled by default and is not currently approved.** It may
+only be enabled after explicit written approval with a fixed subreddit scope.
+See [Reddit Data Use](docs/REDDIT_DATA_USE.md) and [Privacy Policy](PRIVACY.md).
 
 Telegram-бот для поиска недооценённых продуктовых ниш.
-Собирает данные из Reddit, App Store, Hacker News, GitHub, Dev.to и Stack Overflow,
+Собирает данные из App Store, Hacker News, GitHub, GitLab, npm, crates.io,
+Dev.to и Stack Overflow. Reddit подключается только после письменного одобрения,
 классифицирует их через LLM
 и генерирует конкретные идеи — что возродить, улучшить или построить с нуля.
 
