@@ -1,10 +1,10 @@
 import unittest
 
-from niche_scout_cli import _discovery_telegram, _should_notify_daily, daily_to_telegram_html
+from niche_scout_cli import candidate_context_to_markdown, _discovery_telegram, _should_notify_daily, daily_to_telegram_html
 
 
 class CandidateWorkflowReportTests(unittest.TestCase):
-    def test_discovery_brief_is_detailed_and_ai_processable(self):
+    def test_discovery_brief_links_to_separate_readable_context(self):
         evidence = [{
             "source": "github", "title": "Add REST API for remote control",
             "url": "https://github.com/qprompt/qprompt/issues/1",
@@ -21,9 +21,14 @@ class CandidateWorkflowReportTests(unittest.TestCase):
         report = _discovery_telegram([row])
         self.assertIn("Метрики", report)
         self.assertIn("Прямые подтверждения", report)
-        self.assertIn("AI_CONTEXT", report)
-        self.assertIn("requested_analysis", report)
+        self.assertIn("/context 42", report)
+        self.assertNotIn("AI_CONTEXT", report)
         self.assertIn("/approve 42", report)
+        context = candidate_context_to_markdown(row)
+        self.assertIn("Что найдено", context)
+        self.assertIn("Доказательства для ручной проверки", context)
+        self.assertIn("Задание для внешней ИИ-модели", context)
+        self.assertIn("/confirm_evidence 42", context)
 
     def test_candidate_has_one_explicit_decision_step(self):
         report = daily_to_telegram_html({

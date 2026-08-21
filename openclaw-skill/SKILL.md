@@ -42,6 +42,7 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 {baseDir}/scripts/approve.sh 12
 {baseDir}/scripts/reject.sh 12
 {baseDir}/scripts/evaluate.sh 12
+{baseDir}/scripts/context.sh 12
 {baseDir}/scripts/confirm-evidence.sh 12
 {baseDir}/scripts/document.sh 12
 {baseDir}/scripts/outcome.sh 12 --result validated --interviews 5 --registrations 20
@@ -76,6 +77,7 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 /approve <candidate_id>
 /reject <candidate_id>
 /evaluate <candidate_id>
+/context <candidate_id>
 /confirm_evidence <candidate_id>
 /document <candidate_id>
 /detail <id>
@@ -198,6 +200,8 @@ OPENAI_MODEL=openai/gpt-oss-20b:free \
    `ALPHA_GO` means technical demand and buildability are strong enough for a
    narrow prototype, while commercial willingness to pay is still unproven.
 4. After evaluation, ask the user to open the saved evidence links. Run
+   `context.sh <id>` to produce a readable validation brief for the user or an
+   external AI model. The brief does not count as human evidence confirmation.
    `confirm-evidence.sh <id> [notes]` only after the user explicitly confirms
    that the links support the claims. Never infer this confirmation.
 5. Run `document.sh <id>` only after a `GO` or `ALPHA_GO` verdict and evidence

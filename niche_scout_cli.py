@@ -653,6 +653,16 @@ async def candidate_detail(args: argparse.Namespace) -> int:
     return 0
 
 
+async def candidate_context(args: argparse.Namespace) -> int:
+    await db.init_db()
+    row = await db.get_project_candidate(args.id)
+    if not row:
+        print(f"Candidate not found: {args.id}", file=sys.stderr)
+        return 1
+    _emit({"candidate_context": row}, args)
+    return 0
+
+
 async def decide_candidate(args: argparse.Namespace) -> int:
     await db.init_db()
     status = "approved" if args.command == "approve" else "rejected"
@@ -1390,34 +1400,61 @@ def _discovery_telegram(rows: list[dict | None]) -> str:
             "<b>Решение:</b>",
             f"• отдельный продукт: <code>/approve {row.get('id')}</code>",
             f"• не подходит: <code>/reject {row.get('id')}</code>",
-            "<b>Контекст для ИИ:</b>",
-            f"<code>{html_escape(_candidate_ai_context(row, gate).replace(chr(10), ' | '))}</code>",
+            f"• подробный бриф для проверки и ИИ: <code>/context {row.get('id')}</code>",
         ])
     return "\n".join(lines)
 
 
-def _candidate_ai_context(row: dict, gate: dict | None = None) -> str:
-    gate = gate or opportunities.candidate_approval_gate(row)
+def candidate_context_to_markdown(row: dict) -> str:
+    gate = opportunities.candidate_approval_gate(row)
     details = row.get("score_details") or {}
     metrics = row.get("metrics") or {}
     evidence = gate.get("direct_evidence") or row.get("evidence") or []
-    urls = [str(item.get("url")) for item in evidence[:5] if item.get("url")]
-    return "\n".join([
-        "AI_CONTEXT",
-        f"candidate_id: {row.get('id')}",
-        f"topic: {row.get('topic')}",
-        f"product: {row.get('opportunity_title') or row.get('topic')}",
-        f"hypothesis: {details.get('feature_edge') or row.get('reason') or '-'}",
-        f"target_problem: {details.get('why_stalled') or '-'}",
-        f"proposed_solution: {details.get('proposed_product') or '-'}",
-        f"evidence_score: {int(row.get('score') or 0)}/100",
-        "metrics: " + ", ".join(f"{key}={value}/10" for key, value in metrics.items()),
-        f"direct_signals: {gate.get('direct_count', 0)}",
-        f"independent_origins: {gate.get('origins_count', 0)}",
-        "evidence_urls: " + (" | ".join(urls) or "none"),
-        "unknowns: competitors, market size, willingness to pay, acquisition channel, license",
-        "requested_analysis: validate evidence, competitors, narrow MVP, risks and falsification tests; do not invent facts",
+    metric_labels = {
+        "pain_score": "сила боли", "demand_score": "спрос",
+        "switching_score": "готовность сменить решение",
+        "payment_score": "готовность платить", "buildability_score": "реализуемость MVP",
+    }
+    lines = [
+        f"# Бриф кандидата #{row.get('id')}", "",
+        f"## Что найдено", details.get("product_description") or row.get("opportunity_title") or row.get("topic") or "-", "",
+        "## Продуктовая гипотеза",
+        details.get("feature_edge") or row.get("reason") or "Требует формулировки.", "",
+        "## Почему это может быть возможностью",
+        f"- Почему продукт получил внимание: {details.get('why_attention') or 'требует конкурентного анализа'}",
+        f"- Какой разрыв остался: {details.get('why_stalled') or row.get('reason') or 'требует уточнения'}",
+        f"- Что предлагается сделать: {details.get('proposed_product') or 'определить после предварительной оценки'}",
+        f"- Что взять у существующих решений: {details.get('benchmark_takeaway') or 'определить после анализа конкурентов'}", "",
+        "## Оценка сигналов",
+        f"- Общая доказательность: {int(row.get('score') or 0)}/100",
+        *[f"- {metric_labels.get(key, key)}: {value}/10" for key, value in metrics.items()],
+        f"- Прямых сигналов: {gate['direct_count']}",
+        f"- Независимых источников: {gate['origins_count']}", "",
+        "## Что пока неизвестно",
+        "- размер и динамика рынка",
+        "- основные конкуренты и их позиционирование",
+        "- готовность аудитории платить",
+        "- наиболее дешёвый канал привлечения",
+        "- лицензии и ограничения исходных проектов", "",
+        "## Доказательства для ручной проверки",
+    ]
+    for index, item in enumerate(evidence[:8], start=1):
+        title = item.get("title") or "Источник"
+        url = item.get("url") or ""
+        lines.append(f"{index}. [{title}]({url})" if url else f"{index}. {title}")
+    lines.extend([
+        "", "## Задание для внешней ИИ-модели",
+        "Проверь продуктовую гипотезу только по указанным данным и доступным актуальным источникам. "
+        "Проведи анализ конкурентов, уточни целевой сегмент, предложи узкий MVP, модель монетизации, "
+        "ключевые риски и тесты, которые могут опровергнуть гипотезу. Явно отделяй подтверждённые факты "
+        "от предположений и не выдумывай отсутствующие данные.", "",
+        "## Ваше действие",
+        "1. Откройте минимум три ссылки выше.",
+        "2. Проверьте, действительно ли они подтверждают одну и ту же проблему.",
+        f"3. Если подтверждают: `/confirm_evidence {row.get('id')}`.",
+        f"4. Если не подтверждают: `/reject {row.get('id')}`.",
     ])
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def _telegram_evidence_link(item: dict) -> str:
@@ -1434,6 +1471,8 @@ def html_escape(value: str) -> str:
 
 
 def to_markdown(payload: dict) -> str:
+    if "candidate_context" in payload:
+        return candidate_context_to_markdown(payload["candidate_context"])
     if "approval_gate" in payload:
         gate = payload["approval_gate"]
         candidate = payload.get("candidate") or {}
@@ -1680,7 +1719,7 @@ def discovery_to_markdown(payload: dict) -> str:
             f"- Прямые сигналы: {gate['direct_count']} из {gate['origins_count']} origin",
             f"- Блокеры: {'; '.join(gate['blockers']) or 'нет'}",
             "- Следующий шаг: approve запускает предварительную оценку; reject сохраняет решение в истории.",
-            "", "```text", _candidate_ai_context(row, gate), "```", "",
+            f"- Подробный бриф: `context {row.get('id')}`", "",
         ])
     return "\n".join(lines).rstrip() + "\n"
 
@@ -2562,6 +2601,10 @@ def build_parser() -> argparse.ArgumentParser:
     candidate_cmd = sub.add_parser("candidate", help="Show one project candidate")
     candidate_cmd.add_argument("id", type=int)
     candidate_cmd.set_defaults(func=candidate_detail)
+
+    context_cmd = sub.add_parser("context", help="Create a readable candidate validation brief")
+    context_cmd.add_argument("id", type=int)
+    context_cmd.set_defaults(func=candidate_context)
 
     for command in ("approve", "reject"):
         decision_cmd = sub.add_parser(command, help=f"{command.title()} a project candidate")

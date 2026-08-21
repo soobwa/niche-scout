@@ -33,6 +33,7 @@ from niche_scout_cli import (
     _write_report,
     collect_posts,
     candidates_to_markdown,
+    candidate_context_to_markdown,
     candidate_evaluation_to_markdown,
     radar_to_markdown,
     trends_to_markdown,
@@ -159,10 +160,23 @@ def _safe_int(value, default: int) -> int:
 
 
 async def _reply_plain(update: Update, text: str) -> None:
-    await update.message.reply_text(
-        text[:3900],
-        disable_web_page_preview=True,
-    )
+    chunks = []
+    current = ""
+    for paragraph in str(text).split("\n\n"):
+        candidate = f"{current}\n\n{paragraph}".strip() if current else paragraph
+        if current and len(candidate) > 3500:
+            chunks.append(current)
+            current = paragraph
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    for index, chunk in enumerate(chunks or [""]):
+        prefix = f"Часть {index + 1}/{len(chunks)}\n\n" if len(chunks) > 1 else ""
+        await update.message.reply_text(
+            prefix + chunk,
+            disable_web_page_preview=True,
+        )
 
 
 # ── /scan ─────────────────────────────────────────────────────────────────────
@@ -326,6 +340,19 @@ async def cmd_trends(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 async def cmd_candidates(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     rows = await db.get_project_candidates(limit=20)
     await _reply_plain(update, candidates_to_markdown(rows))
+
+
+@require_access
+async def cmd_context(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not ctx.args or not ctx.args[0].isdigit():
+        await update.message.reply_text("Формат: /context <id>")
+        return
+    candidate_id = int(ctx.args[0])
+    candidate = await db.get_project_candidate(candidate_id)
+    if not candidate:
+        await update.message.reply_text(f"Кандидат #{candidate_id} не найден.")
+        return
+    await _reply_plain(update, candidate_context_to_markdown(candidate))
 
 
 async def _candidate_decision(update: Update, ctx: ContextTypes.DEFAULT_TYPE, status: str):
@@ -555,6 +582,7 @@ def main():
     app.add_handler(CommandHandler("watchlist", cmd_watchlist))
     app.add_handler(CommandHandler("trends", cmd_trends))
     app.add_handler(CommandHandler("candidates", cmd_candidates))
+    app.add_handler(CommandHandler("context", cmd_context))
     app.add_handler(CommandHandler("approve", cmd_approve))
     app.add_handler(CommandHandler("reject", cmd_reject))
     app.add_handler(CommandHandler("evaluate", cmd_evaluate))
