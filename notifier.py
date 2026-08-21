@@ -14,6 +14,7 @@ async def send_telegram_text(
     *,
     chat_id: str | None = None,
     disable_preview: bool = True,
+    reply_markup: dict | None = None,
 ) -> dict:
     token = TELEGRAM_BOT_TOKEN
     target = chat_id or TELEGRAM_REPORT_CHAT_ID
@@ -31,6 +32,8 @@ async def send_telegram_text(
                 "parse_mode": "HTML",
                 "disable_web_page_preview": disable_preview,
             }
+            if reply_markup and index == len(chunks):
+                payload["reply_markup"] = reply_markup
             async with session.post(
                 f"https://api.telegram.org/bot{token}/sendMessage",
                 json=payload,

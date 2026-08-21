@@ -16,7 +16,7 @@ Commands:
 import asyncio
 import logging
 from pathlib import Path
-from telegram import Update
+from telegram import KeyboardButton, ReplyKeyboardMarkup, Update
 from telegram.helpers import escape_markdown
 from telegram.ext import (
     Application, CommandHandler, ContextTypes,
@@ -159,7 +159,7 @@ def _safe_int(value, default: int) -> int:
         return default
 
 
-async def _reply_plain(update: Update, text: str) -> None:
+async def _reply_plain(update: Update, text: str, reply_markup=None) -> None:
     chunks = []
     current = ""
     for paragraph in str(text).split("\n\n"):
@@ -176,6 +176,7 @@ async def _reply_plain(update: Update, text: str) -> None:
         await update.message.reply_text(
             prefix + chunk,
             disable_web_page_preview=True,
+            reply_markup=reply_markup if index == len(chunks) - 1 else None,
         )
 
 
@@ -352,7 +353,19 @@ async def cmd_context(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not candidate:
         await update.message.reply_text(f"Кандидат #{candidate_id} не найден.")
         return
-    await _reply_plain(update, candidate_context_to_markdown(candidate))
+    await _reply_plain(
+        update,
+        candidate_context_to_markdown(candidate),
+        reply_markup=ReplyKeyboardMarkup(
+            [[
+                KeyboardButton(f"/confirm_evidence {candidate_id}"),
+                KeyboardButton(f"/reject {candidate_id}"),
+            ]],
+            resize_keyboard=True,
+            one_time_keyboard=True,
+            input_field_placeholder="Подтвердите проверку evidence",
+        ),
+    )
 
 
 async def _candidate_decision(update: Update, ctx: ContextTypes.DEFAULT_TYPE, status: str):

@@ -205,7 +205,10 @@ async def repo_momentum(args: argparse.Namespace) -> int:
     if args.telegram and candidate_ids:
         rows = [await db.get_project_candidate(candidate_id) for candidate_id in candidate_ids]
         try:
-            sent = await notifier.send_telegram_text(_discovery_telegram(rows), chat_id=args.telegram_chat_id)
+            sent = await notifier.send_telegram_text(
+                _discovery_telegram(rows), chat_id=args.telegram_chat_id,
+                reply_markup=_candidate_command_keyboard(rows),
+            )
             envelope["telegram"] = {"sent": True, "message_id": sent.get("result", {}).get("message_id")}
         except Exception as exc:
             envelope["telegram"] = {"sent": False, "error": str(exc)}
@@ -426,7 +429,10 @@ async def discover_daily(args: argparse.Namespace) -> int:
     if args.telegram and new_candidate_ids:
         text = _discovery_telegram(candidates_rows)
         try:
-            sent = await notifier.send_telegram_text(text, chat_id=args.telegram_chat_id)
+            sent = await notifier.send_telegram_text(
+                text, chat_id=args.telegram_chat_id,
+                reply_markup=_candidate_command_keyboard(candidates_rows),
+            )
             payload["telegram"] = {
                 "sent": True,
                 "message_id": sent.get("result", {}).get("message_id"),
@@ -1068,7 +1074,14 @@ async def daily(args: argparse.Namespace) -> int:
             payload.get("llm_status"),
         )
         try:
-            sent = await notifier.send_telegram_text(text, chat_id=args.telegram_chat_id)
+            candidate_ids = [
+                item.get("candidate_id") for item in result.get("results") or []
+                if _daily_event_type(item) == "new_candidate" and item.get("candidate_id")
+            ]
+            sent = await notifier.send_telegram_text(
+                text, chat_id=args.telegram_chat_id,
+                reply_markup=_candidate_command_keyboard(candidate_ids),
+            )
             payload["telegram"] = {
                 "sent": True,
                 "message_id": sent.get("result", {}).get("message_id"),
@@ -1386,13 +1399,15 @@ def _discovery_telegram(rows: list[dict | None]) -> str:
              f"переход {metrics.get('switching_score', 0)}/10 · оплата {metrics.get('payment_score', 0)}/10 · "
              f"MVP {metrics.get('buildability_score', 0)}/10"),
             f"<b>Прямые подтверждения:</b> {gate['direct_count']} из {gate['origins_count']} независимых origin",
-            f"<b>Что за продукт:</b> {html_escape(details.get('product_description') or title)}",
-            f"<b>Почему получил внимание:</b> {html_escape(details.get('why_attention') or 'требуется дополнительная проверка')}",
-            f"<b>Почему оставил возможность:</b> {html_escape(details.get('why_stalled') or (row.get('reason') or '')[:420])}",
-            f"<b>Что взять за ориентир:</b> {html_escape(details.get('benchmark_takeaway') or 'уточнить после конкурентного анализа')}",
-            f"<b>Что предлагается:</b> {html_escape(details.get('proposed_product') or 'уточнить узкий продуктовый сценарий')}",
-            f"<b>Что нашли:</b> {html_escape((row.get('reason') or '')[:420])}",
-            f"<b>Что проверить:</b> {html_escape(details.get('feature_edge') or (row.get('claims') or [{}])[0].get('claim') or 'уточнить ключевой незакрытый сценарий')}",
+            "<b>Описание кандидата:</b>",
+            html_escape(_candidate_expanded_description(row, gate)),
+        ])
+        if details.get("benchmark_takeaway"):
+            lines.append(f"<b>Что взять за ориентир:</b> {html_escape(details['benchmark_takeaway'])}")
+        edge = details.get("feature_edge") or (row.get("claims") or [{}])[0].get("claim")
+        if edge:
+            lines.append(f"<b>Ключевая проверка:</b> {html_escape(edge)}")
+        lines.extend([
             f"<b>Следующий шаг:</b> {html_escape(details.get('next_test') or 'провести предварительную оценку спроса и конкурентов')}",
             f"<b>Риски до решения:</b> {html_escape('; '.join(gate['blockers']) or 'критических автоматических блокеров нет')}",
             "<b>Источники:</b>",
@@ -1403,6 +1418,55 @@ def _discovery_telegram(rows: list[dict | None]) -> str:
             f"• подробный бриф для проверки и ИИ: <code>/context {row.get('id')}</code>",
         ])
     return "\n".join(lines)
+
+
+def _candidate_expanded_description(row: dict, gate: dict | None = None) -> str:
+    gate = gate or opportunities.candidate_approval_gate(row)
+    details = row.get("score_details") or {}
+    evidence = gate.get("direct_evidence") or row.get("evidence") or []
+    title = row.get("opportunity_title") or row.get("topic") or "кандидат"
+    segment = details.get("segment_wedge") or f"пользователей решений в категории «{row.get('topic') or title}»"
+    problem = details.get("why_stalled") or row.get("reason") or "обнаружен повторяющийся незакрытый сценарий"
+    solution = details.get("proposed_product") or (
+        f"проверить узкий продукт, который закрывает сценарий «{title}», "
+        "не копируя существующие решения целиком"
+    )
+    examples = [str(item.get("title") or "") for item in evidence[:2] if item.get("title")]
+    proof = (
+        f"Основание: {gate.get('direct_count', 0)} прямых сигналов из "
+        f"{gate.get('origins_count', 0)} независимых источников"
+    )
+    if examples:
+        proof += "; среди них: " + "; ".join(examples)
+    return (
+        f"Для кого: {segment}.\n"
+        f"Проблема: {problem}.\n"
+        f"Предварительная концепция: {solution}.\n"
+        f"{proof}. До разработки нужно проверить конкурентов, платёжный спрос и самый узкий MVP."
+    )
+
+
+def _candidate_command_keyboard(rows_or_ids) -> dict | None:
+    ids = []
+    for item in rows_or_ids or []:
+        candidate_id = item.get("id") if isinstance(item, dict) else item
+        if candidate_id and candidate_id not in ids:
+            ids.append(int(candidate_id))
+    if not ids:
+        return None
+    keyboard = []
+    for candidate_id in ids[:3]:
+        keyboard.append([
+            {"text": f"/context {candidate_id}"},
+            {"text": f"/approve {candidate_id}"},
+            {"text": f"/reject {candidate_id}"},
+        ])
+    return {
+        "keyboard": keyboard,
+        "resize_keyboard": True,
+        "one_time_keyboard": True,
+        "input_field_placeholder": "Выберите действие по кандидату",
+    }
 
 
 def candidate_context_to_markdown(row: dict) -> str:
@@ -1417,7 +1481,7 @@ def candidate_context_to_markdown(row: dict) -> str:
     }
     lines = [
         f"# Бриф кандидата #{row.get('id')}", "",
-        f"## Что найдено", details.get("product_description") or row.get("opportunity_title") or row.get("topic") or "-", "",
+        f"## Что найдено", _candidate_expanded_description(row, gate), "",
         "## Продуктовая гипотеза",
         details.get("feature_edge") or row.get("reason") or "Требует формулировки.", "",
         "## Почему это может быть возможностью",
