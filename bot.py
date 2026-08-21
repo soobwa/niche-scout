@@ -16,7 +16,7 @@ Commands:
 import asyncio
 import logging
 from pathlib import Path
-from telegram import KeyboardButton, ReplyKeyboardMarkup, Update
+from telegram import Update
 from telegram.helpers import escape_markdown
 from telegram.ext import (
     Application, CommandHandler, ContextTypes,
@@ -353,19 +353,7 @@ async def cmd_context(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not candidate:
         await update.message.reply_text(f"Кандидат #{candidate_id} не найден.")
         return
-    await _reply_plain(
-        update,
-        candidate_context_to_markdown(candidate),
-        reply_markup=ReplyKeyboardMarkup(
-            [[
-                KeyboardButton(f"/confirm_evidence {candidate_id}"),
-                KeyboardButton(f"/reject {candidate_id}"),
-            ]],
-            resize_keyboard=True,
-            one_time_keyboard=True,
-            input_field_placeholder="Подтвердите проверку evidence",
-        ),
-    )
+    await _reply_plain(update, candidate_context_to_markdown(candidate))
 
 
 async def _candidate_decision(update: Update, ctx: ContextTypes.DEFAULT_TYPE, status: str):

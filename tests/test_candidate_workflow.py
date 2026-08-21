@@ -1,6 +1,6 @@
 import unittest
 
-from niche_scout_cli import candidate_context_to_markdown, _candidate_command_keyboard, _discovery_telegram, _should_notify_daily, daily_to_telegram_html
+from niche_scout_cli import candidate_context_to_markdown, _candidate_inline_keyboard, _discovery_telegram, _should_notify_daily, daily_to_telegram_html
 
 
 class CandidateWorkflowReportTests(unittest.TestCase):
@@ -31,10 +31,10 @@ class CandidateWorkflowReportTests(unittest.TestCase):
         self.assertIn("/confirm_evidence 42", context)
 
     def test_candidate_keyboard_contains_decision_commands(self):
-        keyboard = _candidate_command_keyboard([{"id": 42}])
-        labels = [button["text"] for button in keyboard["keyboard"][0]]
-        self.assertEqual(["/context 42", "/approve 42", "/reject 42"], labels)
-        self.assertTrue(keyboard["one_time_keyboard"])
+        keyboard = _candidate_inline_keyboard([{"id": 42}, {"id": 43}])
+        self.assertEqual(2, len(keyboard["inline_keyboard"]))
+        callbacks = [button["callback_data"] for button in keyboard["inline_keyboard"][0]]
+        self.assertEqual(["ns:context:42", "ns:approve:42", "ns:reject:42"], callbacks)
 
     def test_candidate_has_one_explicit_decision_step(self):
         report = daily_to_telegram_html({

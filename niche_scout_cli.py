@@ -207,7 +207,7 @@ async def repo_momentum(args: argparse.Namespace) -> int:
         try:
             sent = await notifier.send_telegram_text(
                 _discovery_telegram(rows), chat_id=args.telegram_chat_id,
-                reply_markup=_candidate_command_keyboard(rows),
+                reply_markup=_candidate_inline_keyboard(rows),
             )
             envelope["telegram"] = {"sent": True, "message_id": sent.get("result", {}).get("message_id")}
         except Exception as exc:
@@ -431,7 +431,7 @@ async def discover_daily(args: argparse.Namespace) -> int:
         try:
             sent = await notifier.send_telegram_text(
                 text, chat_id=args.telegram_chat_id,
-                reply_markup=_candidate_command_keyboard(candidates_rows),
+                reply_markup=_candidate_inline_keyboard(candidates_rows),
             )
             payload["telegram"] = {
                 "sent": True,
@@ -1080,7 +1080,7 @@ async def daily(args: argparse.Namespace) -> int:
             ]
             sent = await notifier.send_telegram_text(
                 text, chat_id=args.telegram_chat_id,
-                reply_markup=_candidate_command_keyboard(candidate_ids),
+                reply_markup=_candidate_inline_keyboard(candidate_ids),
             )
             payload["telegram"] = {
                 "sent": True,
@@ -1446,7 +1446,7 @@ def _candidate_expanded_description(row: dict, gate: dict | None = None) -> str:
     )
 
 
-def _candidate_command_keyboard(rows_or_ids) -> dict | None:
+def _candidate_inline_keyboard(rows_or_ids) -> dict | None:
     ids = []
     for item in rows_or_ids or []:
         candidate_id = item.get("id") if isinstance(item, dict) else item
@@ -1457,16 +1457,11 @@ def _candidate_command_keyboard(rows_or_ids) -> dict | None:
     keyboard = []
     for candidate_id in ids[:3]:
         keyboard.append([
-            {"text": f"/context {candidate_id}"},
-            {"text": f"/approve {candidate_id}"},
-            {"text": f"/reject {candidate_id}"},
+            {"text": f"Подробнее #{candidate_id}", "callback_data": f"ns:context:{candidate_id}"},
+            {"text": f"Выбрать #{candidate_id}", "callback_data": f"ns:approve:{candidate_id}"},
+            {"text": f"Отклонить #{candidate_id}", "callback_data": f"ns:reject:{candidate_id}"},
         ])
-    return {
-        "keyboard": keyboard,
-        "resize_keyboard": True,
-        "one_time_keyboard": True,
-        "input_field_placeholder": "Выберите действие по кандидату",
-    }
+    return {"inline_keyboard": keyboard}
 
 
 def candidate_context_to_markdown(row: dict) -> str:
