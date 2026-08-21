@@ -1,7 +1,7 @@
 import unittest
 
 import analyzer
-from opportunities import classify_cluster, cluster_posts, evaluate_candidate, score_dimensions, select_actionable_opportunity, semantic_dedupe
+from opportunities import candidate_approval_gate, classify_cluster, cluster_posts, evaluate_candidate, score_dimensions, select_actionable_opportunity, semantic_dedupe
 
 
 def post(title, repo, category="Need"):
@@ -99,6 +99,43 @@ class OpportunityClusteringTests(unittest.TestCase):
         })
         self.assertEqual("ALPHA_GO", evaluation["verdict"])
         self.assertIn("готовности платить", " ".join(evaluation["blockers"]))
+
+    def test_approval_gate_rejects_launch_and_competitor_catalogue(self):
+        evidence = [
+            {**post("Show HN: Baserow released - Airtable alternative", "org/a"), "source": "hackernews"},
+            {**post("[App Store competitor] MobiDB Database", "org/b"), "source": "appstore", "external_id": "appstore_app_1"},
+            {**post("[App Store competitor] Zoho Creator", "org/c"), "source": "appstore", "external_id": "appstore_app_2"},
+        ]
+        gate = candidate_approval_gate({
+            "topic": "no-code database", "evidence": evidence,
+            "metrics": {"demand_score": 10, "buildability_score": 10},
+        })
+        self.assertFalse(gate["passed"])
+        self.assertEqual(0, gate["direct_count"])
+
+    def test_approval_gate_accepts_supported_gap_from_two_repositories(self):
+        evidence = [
+            post("Add REST API for remote control", "qprompt/qprompt"),
+            post("Bitfocus Companion remote control", "qprompt/qprompt"),
+            post("Multi-instance remote control", "imaginary/teleprompter"),
+        ]
+        gate = candidate_approval_gate({
+            "topic": "teleprompter", "evidence": evidence,
+            "metrics": {"demand_score": 9, "buildability_score": 8},
+        })
+        self.assertTrue(gate["passed"])
+
+    def test_momentum_gate_accepts_three_supported_issues_from_one_repository(self):
+        evidence = [
+            {**post(f"Requested workflow {index} remote control", "org/fast"), "score": 3}
+            for index in range(3)
+        ]
+        gate = candidate_approval_gate({
+            "topic": "repository momentum: org/fast", "evidence": evidence,
+            "metrics": {"demand_score": 9, "buildability_score": 7},
+            "score_details": {"market_mode": "repository_momentum"},
+        })
+        self.assertTrue(gate["passed"])
 
 
 if __name__ == "__main__":

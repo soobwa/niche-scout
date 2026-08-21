@@ -1,9 +1,30 @@
 import unittest
 
-from niche_scout_cli import _should_notify_daily, daily_to_telegram_html
+from niche_scout_cli import _discovery_telegram, _should_notify_daily, daily_to_telegram_html
 
 
 class CandidateWorkflowReportTests(unittest.TestCase):
+    def test_discovery_brief_is_detailed_and_ai_processable(self):
+        evidence = [{
+            "source": "github", "title": "Add REST API for remote control",
+            "url": "https://github.com/qprompt/qprompt/issues/1",
+            "category": "Need", "relevance": 9,
+        }] * 3
+        row = {
+            "id": 42, "topic": "teleprompter", "opportunity_title": "Remote control",
+            "score": 79, "reason": "Repeated production integration requests",
+            "evidence": evidence,
+            "metrics": {"pain_score": 6, "demand_score": 9, "switching_score": 5,
+                        "payment_score": 3, "buildability_score": 9},
+            "score_details": {"proposed_product": "Headless teleprompter API"},
+        }
+        report = _discovery_telegram([row])
+        self.assertIn("Метрики", report)
+        self.assertIn("Прямые подтверждения", report)
+        self.assertIn("AI_CONTEXT", report)
+        self.assertIn("requested_analysis", report)
+        self.assertIn("/approve 42", report)
+
     def test_candidate_has_one_explicit_decision_step(self):
         report = daily_to_telegram_html({
             "topics_count": 1,

@@ -154,12 +154,11 @@ async def repo_momentum(args: argparse.Namespace) -> int:
     payload = await repository_momentum.scan()
     candidate_ids = []
     for item in payload["results"]:
-        actionable = (
-            "star_burst" in item["kinds"]
-            or ("popular_underbuilt" in item["kinds"] and int(item["stale_days"]) >= 120)
-        )
+        actionable = _momentum_actionable(item)
         if not actionable or int(item["score"]) < args.candidate_threshold:
             continue
+        if len(candidate_ids) >= args.max_candidates:
+            break
         kinds = ", ".join(item["kinds"])
         evidence = [{
             "source": item["platform"], "title": item["full_name"],
@@ -167,7 +166,7 @@ async def repo_momentum(args: argparse.Namespace) -> int:
             "body": item.get("description") or "",
         }] + [{
             "source": "github", "title": issue.get("title"), "url": issue.get("url"),
-            "score": issue.get("comments", 0), "relevance": 9,
+            "score": issue.get("comments", 0), "relevance": 9, "category": "Need",
         } for issue in item.get("top_issues") or []]
         candidate_id, is_new = await db.upsert_project_candidate(
             topic=f"repository momentum: {item['full_name']}",
@@ -214,6 +213,21 @@ async def repo_momentum(args: argparse.Namespace) -> int:
         envelope["telegram"] = {"sent": False, "reason": "no_new_candidates"}
     _emit(envelope, args)
     return _scheduled_exit_code(envelope, [])
+
+
+def _momentum_actionable(item: dict) -> bool:
+    issues = item.get("top_issues") or []
+    has_supported_gap = sum(int(issue.get("comments") or 0) >= 3 for issue in issues) >= 3
+    kinds = set(item.get("kinds") or [])
+    if not has_supported_gap:
+        return False
+    return (
+        ("popular_underbuilt" in kinds and int(item.get("stale_days") or 0) >= 120)
+        or (
+            {"star_burst", "fast_riser"}.issubset(kinds)
+            and int(item.get("open_issues") or 0) >= 30
+        )
+    )
 
 
 async def create_digital_product(args: argparse.Namespace) -> int:
@@ -404,11 +418,12 @@ async def discover_daily(args: argparse.Namespace) -> int:
         },
         "llm_status": _runtime_status(),
     }
+    candidates_rows = [
+        await db.get_project_candidate(candidate_id)
+        for candidate_id in sorted(set(new_candidate_ids))[:3]
+    ]
+    payload["discovery"]["new_candidates"] = [row for row in candidates_rows if row]
     if args.telegram and new_candidate_ids:
-        candidates_rows = [
-            await db.get_project_candidate(candidate_id)
-            for candidate_id in sorted(set(new_candidate_ids))
-        ]
         text = _discovery_telegram(candidates_rows)
         try:
             sent = await notifier.send_telegram_text(text, chat_id=args.telegram_chat_id)
@@ -641,6 +656,15 @@ async def candidate_detail(args: argparse.Namespace) -> int:
 async def decide_candidate(args: argparse.Namespace) -> int:
     await db.init_db()
     status = "approved" if args.command == "approve" else "rejected"
+    row = await db.get_project_candidate(args.id)
+    if not row:
+        print(f"Candidate not found: {args.id}", file=sys.stderr)
+        return 1
+    if status == "approved":
+        gate = opportunities.candidate_approval_gate(row)
+        if not gate["passed"]:
+            _emit({"candidate": row, "approval_gate": gate}, args)
+            return 4
     if not await db.set_candidate_status(args.id, status):
         print(f"Candidate not found: {args.id}", file=sys.stderr)
         return 1
@@ -670,6 +694,16 @@ async def decide_candidate(args: argparse.Namespace) -> int:
             "report_path": str(report_path),
         }
     _emit(payload, args)
+    return 0
+
+
+async def confirm_evidence(args: argparse.Namespace) -> int:
+    await db.init_db()
+    if not await db.confirm_candidate_evidence(args.id, args.notes or ""):
+        print("Candidate must be evaluated before evidence confirmation", file=sys.stderr)
+        return 2
+    row = await db.get_project_candidate(args.id)
+    _emit({"candidate": row, "message": "evidence_confirmed"}, args)
     return 0
 
 
@@ -732,6 +766,9 @@ async def document_candidate(args: argparse.Namespace) -> int:
     if candidate.get("verdict") not in {"GO", "ALPHA_GO"} and not args.force:
         print(f"Candidate verdict is {candidate.get('verdict')}; use --force to document anyway", file=sys.stderr)
         return 5
+    if not candidate.get("evidence_reviewed_at") and not args.force:
+        print(f"Confirm source review first: confirm-evidence {args.id}", file=sys.stderr)
+        return 6
     topic = candidate["topic"]
     posts = []
     if not args.refresh:
@@ -1317,11 +1354,14 @@ def _discovery_telegram(rows: list[dict | None]) -> str:
         "<b>Niche Scout: найдены новые кандидаты</b>",
         "",
         f"Требуют решения: {len(rows)}",
+        "Ниже только гипотезы, прошедшие автоматическую проверку. /approve запускает предварительную оценку, а не разработку.",
     ]
-    for row in rows[:5]:
+    for row in rows[:3]:
         title = html_escape(row.get("opportunity_title") or row.get("topic") or "")
         details = row.get("score_details") or {}
         evidence = row.get("evidence") or []
+        gate = opportunities.candidate_approval_gate(row)
+        metrics = row.get("metrics") or {}
         mode = details.get("market_mode")
         kind = details.get("product_status") or {
             "near-miss": "Почти взлетевший продукт",
@@ -1331,6 +1371,11 @@ def _discovery_telegram(rows: list[dict | None]) -> str:
             "",
             f"<b>#{row.get('id')} · {title}</b>",
             f"Тип: {kind} · доказательность {int(row.get('score') or 0)}/100",
+            ("<b>Метрики:</b> "
+             f"боль {metrics.get('pain_score', 0)}/10 · спрос {metrics.get('demand_score', 0)}/10 · "
+             f"переход {metrics.get('switching_score', 0)}/10 · оплата {metrics.get('payment_score', 0)}/10 · "
+             f"MVP {metrics.get('buildability_score', 0)}/10"),
+            f"<b>Прямые подтверждения:</b> {gate['direct_count']} из {gate['origins_count']} независимых origin",
             f"<b>Что за продукт:</b> {html_escape(details.get('product_description') or title)}",
             f"<b>Почему получил внимание:</b> {html_escape(details.get('why_attention') or 'требуется дополнительная проверка')}",
             f"<b>Почему оставил возможность:</b> {html_escape(details.get('why_stalled') or (row.get('reason') or '')[:420])}",
@@ -1339,13 +1384,40 @@ def _discovery_telegram(rows: list[dict | None]) -> str:
             f"<b>Что нашли:</b> {html_escape((row.get('reason') or '')[:420])}",
             f"<b>Что проверить:</b> {html_escape(details.get('feature_edge') or (row.get('claims') or [{}])[0].get('claim') or 'уточнить ключевой незакрытый сценарий')}",
             f"<b>Следующий шаг:</b> {html_escape(details.get('next_test') or 'провести предварительную оценку спроса и конкурентов')}",
+            f"<b>Риски до решения:</b> {html_escape('; '.join(gate['blockers']) or 'критических автоматических блокеров нет')}",
             "<b>Источники:</b>",
             *[_telegram_evidence_link(item) for item in evidence[:3] if item.get("url")],
             "<b>Решение:</b>",
             f"• отдельный продукт: <code>/approve {row.get('id')}</code>",
             f"• не подходит: <code>/reject {row.get('id')}</code>",
+            "<b>Контекст для ИИ:</b>",
+            f"<code>{html_escape(_candidate_ai_context(row, gate).replace(chr(10), ' | '))}</code>",
         ])
     return "\n".join(lines)
+
+
+def _candidate_ai_context(row: dict, gate: dict | None = None) -> str:
+    gate = gate or opportunities.candidate_approval_gate(row)
+    details = row.get("score_details") or {}
+    metrics = row.get("metrics") or {}
+    evidence = gate.get("direct_evidence") or row.get("evidence") or []
+    urls = [str(item.get("url")) for item in evidence[:5] if item.get("url")]
+    return "\n".join([
+        "AI_CONTEXT",
+        f"candidate_id: {row.get('id')}",
+        f"topic: {row.get('topic')}",
+        f"product: {row.get('opportunity_title') or row.get('topic')}",
+        f"hypothesis: {details.get('feature_edge') or row.get('reason') or '-'}",
+        f"target_problem: {details.get('why_stalled') or '-'}",
+        f"proposed_solution: {details.get('proposed_product') or '-'}",
+        f"evidence_score: {int(row.get('score') or 0)}/100",
+        "metrics: " + ", ".join(f"{key}={value}/10" for key, value in metrics.items()),
+        f"direct_signals: {gate.get('direct_count', 0)}",
+        f"independent_origins: {gate.get('origins_count', 0)}",
+        "evidence_urls: " + (" | ".join(urls) or "none"),
+        "unknowns: competitors, market size, willingness to pay, acquisition channel, license",
+        "requested_analysis: validate evidence, competitors, narrow MVP, risks and falsification tests; do not invent facts",
+    ])
 
 
 def _telegram_evidence_link(item: dict) -> str:
@@ -1362,6 +1434,19 @@ def html_escape(value: str) -> str:
 
 
 def to_markdown(payload: dict) -> str:
+    if "approval_gate" in payload:
+        gate = payload["approval_gate"]
+        candidate = payload.get("candidate") or {}
+        lines = [
+            f"# Кандидат #{candidate.get('id')} не допущен к оценке", "",
+            f"- Прямых сигналов: {gate.get('direct_count', 0)}",
+            f"- Независимых origin: {gate.get('origins_count', 0)}",
+            "- Причины:",
+            *[f"  - {item}" for item in gate.get("blockers") or []],
+            "",
+            "Кандидат не утверждён. Нужны дополнительные прямые жалобы, запросы или возражения пользователей.",
+        ]
+        return "\n".join(lines) + "\n"
     if "reddit_purge" in payload:
         item = payload["reddit_purge"]
         return f"# Reddit data purge\n\n- Deleted rows: {item.get('deleted', 0)}\n- Scope: {item.get('scope')}\n"
@@ -1585,6 +1670,18 @@ def discovery_to_markdown(payload: dict) -> str:
         if not hits and not radar_item.get("candidate_id"):
             lines.append("- Кандидатов нет")
         lines.append("")
+    for row in payload.get("new_candidates") or []:
+        gate = opportunities.candidate_approval_gate(row)
+        lines.extend([
+            f"## Решение по кандидату #{row.get('id')}",
+            f"- Продукт: {row.get('opportunity_title') or row.get('topic')}",
+            f"- Гипотеза: {row.get('reason') or '-'}",
+            f"- Evidence score: {row.get('score') or 0}/100",
+            f"- Прямые сигналы: {gate['direct_count']} из {gate['origins_count']} origin",
+            f"- Блокеры: {'; '.join(gate['blockers']) or 'нет'}",
+            "- Следующий шаг: approve запускает предварительную оценку; reject сохраняет решение в истории.",
+            "", "```text", _candidate_ai_context(row, gate), "```", "",
+        ])
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -1785,6 +1882,15 @@ def candidate_evaluation_to_markdown(candidate: dict, evaluation: dict) -> str:
     if conditions:
         lines.extend(["", "## Условия перехода в GO"])
         lines.extend(f"- {item}" for item in conditions)
+    if candidate.get("evidence_reviewed_at"):
+        lines.extend(["", f"Следующий шаг: сформировать подробное ТЗ для кандидата #{candidate.get('id')}."])
+    else:
+        lines.extend([
+            "", "## Решение от человека",
+            "Откройте evidence-ссылки, проверьте соответствие выводам и подтвердите:",
+            f"`/confirm_evidence {candidate.get('id')}`",
+            "До этого подробное ТЗ заблокировано.",
+        ])
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -2389,6 +2495,7 @@ def build_parser() -> argparse.ArgumentParser:
         "repo-momentum", help="Find fast-growing and underbuilt GitHub/GitLab repositories"
     )
     momentum_cmd.add_argument("--candidate-threshold", type=int, default=75)
+    momentum_cmd.add_argument("--max-candidates", type=int, default=3)
     momentum_cmd.add_argument("--telegram", action="store_true")
     momentum_cmd.add_argument("--telegram-chat-id")
     momentum_cmd.set_defaults(func=repo_momentum)
@@ -2460,6 +2567,11 @@ def build_parser() -> argparse.ArgumentParser:
         decision_cmd = sub.add_parser(command, help=f"{command.title()} a project candidate")
         decision_cmd.add_argument("id", type=int)
         decision_cmd.set_defaults(func=decide_candidate)
+
+    confirm_cmd = sub.add_parser("confirm-evidence", help="Confirm that saved evidence links were reviewed")
+    confirm_cmd.add_argument("id", type=int)
+    confirm_cmd.add_argument("--notes", default="")
+    confirm_cmd.set_defaults(func=confirm_evidence)
 
     evaluate_cmd = sub.add_parser("evaluate", help="Assign GO/HOLD/REJECT to an approved candidate")
     evaluate_cmd.add_argument("id", type=int)

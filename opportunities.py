@@ -7,7 +7,7 @@ import math
 import re
 from collections import defaultdict
 
-from topic_relevance import signal_origin
+from topic_relevance import adjust_relevance, signal_origin
 
 
 CLUSTERS = {
@@ -144,6 +144,55 @@ def select_actionable_opportunity(topic: str, posts: list[dict]) -> dict | None:
     return None
 
 
+def is_direct_demand_evidence(topic: str, post: dict, threshold: int = 7) -> bool:
+    """Return true only for evidence that can support an approval decision."""
+    category = str(post.get("category") or "")
+    if category not in {"Pain", "Fear", "Need", "Objection"}:
+        return False
+    relevance = adjust_relevance(topic, post, int(post.get("relevance") or 0))
+    if relevance < threshold:
+        return False
+    return classify_cluster(post)[0] is not None
+
+
+def candidate_approval_gate(candidate: dict) -> dict:
+    """Revalidate stored evidence before spending LLM or human review time."""
+    topic = str(candidate.get("topic") or "")
+    evidence = candidate.get("evidence") or []
+    mode = (candidate.get("score_details") or {}).get("market_mode")
+    if mode == "repository_momentum":
+        direct = [
+            item for item in evidence
+            if str(item.get("source") or "") in {"github", "github_discussions", "gitlab"}
+            and str(item.get("category") or "") in {"Pain", "Need", "Objection"}
+            and int(item.get("score") or 0) >= 3
+        ]
+    else:
+        direct = [item for item in evidence if is_direct_demand_evidence(topic, item)]
+    origins = {signal_origin(item) for item in direct}
+    metrics = candidate.get("metrics") or {}
+    blockers = []
+    if len(direct) < 3:
+        blockers.append(f"только {len(direct)} прямых сигналов спроса; требуется минимум 3")
+    minimum_origins = 1 if mode == "repository_momentum" else 2
+    if len(origins) < minimum_origins:
+        blockers.append(
+            f"только {len(origins)} независимых источников; требуется минимум {minimum_origins}"
+        )
+    if int(metrics.get("demand_score") or 0) < 7:
+        blockers.append("оценка спроса ниже 7/10")
+    if int(metrics.get("buildability_score") or 0) < 5:
+        blockers.append("MVP недостаточно конкретен для быстрой проверки")
+    return {
+        "passed": not blockers,
+        "blockers": blockers,
+        "direct_evidence": direct,
+        "direct_count": len(direct),
+        "origins_count": len(origins),
+        "origins": sorted(origins),
+    }
+
+
 def classify_cluster(post: dict) -> tuple[str | None, int]:
     text = _text(post)
     title = str(post.get("title") or "").lower()
@@ -248,7 +297,7 @@ def evaluate_candidate(candidate: dict) -> dict:
         {"item": "Спрос не ниже 7/10", "passed": demand >= 7},
         {"item": "Признаки готовности платить не ниже 3/10", "passed": payment >= 3},
         {"item": "Реализуемость MVP не ниже 5/10", "passed": buildability >= 5},
-        {"item": "Пять evidence-ссылок проверены человеком", "passed": False},
+        {"item": "Все сохранённые evidence-ссылки проверены человеком", "passed": bool(candidate.get("evidence_reviewed_at"))},
         {"item": "Проведено минимум пять интервью", "passed": False},
     ]
     conditions = []

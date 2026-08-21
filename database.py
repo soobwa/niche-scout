@@ -247,6 +247,8 @@ async def init_db():
         await _ensure_column(db, "project_candidates", "verdict", "TEXT")
         await _ensure_column(db, "project_candidates", "evaluation", "TEXT")
         await _ensure_column(db, "project_candidates", "documented_at", "TEXT")
+        await _ensure_column(db, "project_candidates", "evidence_reviewed_at", "TEXT")
+        await _ensure_column(db, "project_candidates", "evidence_review_notes", "TEXT")
         await db.execute(
             "DELETE FROM raw_posts WHERE source = 'reddit' "
             "AND created_at < datetime('now', ?)",
@@ -1076,6 +1078,18 @@ async def set_candidate_status(candidate_id: int, status: str) -> bool:
             SET status = ?, updated_at = datetime('now'), decided_at = {decided}
             WHERE id = ?
         """, (status, candidate_id))
+        await db.commit()
+        return cursor.rowcount > 0
+
+
+async def confirm_candidate_evidence(candidate_id: int, notes: str = "") -> bool:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("""
+            UPDATE project_candidates
+            SET evidence_reviewed_at = datetime('now'), evidence_review_notes = ?,
+                updated_at = datetime('now')
+            WHERE id = ? AND status IN ('evaluated', 'documented')
+        """, (notes, candidate_id))
         await db.commit()
         return cursor.rowcount > 0
 

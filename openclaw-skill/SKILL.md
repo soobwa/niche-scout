@@ -42,6 +42,7 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 {baseDir}/scripts/approve.sh 12
 {baseDir}/scripts/reject.sh 12
 {baseDir}/scripts/evaluate.sh 12
+{baseDir}/scripts/confirm-evidence.sh 12
 {baseDir}/scripts/document.sh 12
 {baseDir}/scripts/outcome.sh 12 --result validated --interviews 5 --registrations 20
 {baseDir}/scripts/plan.sh "teleprompter"
@@ -75,6 +76,7 @@ Pain/Fear/Need/Objection, then generates product opportunities:
 /approve <candidate_id>
 /reject <candidate_id>
 /evaluate <candidate_id>
+/confirm_evidence <candidate_id>
 /document <candidate_id>
 /detail <id>
 /sources <topic>
@@ -195,15 +197,19 @@ OPENAI_MODEL=openai/gpt-oss-20b:free \
    human-review checklist; it does not create a PRD.
    `ALPHA_GO` means technical demand and buildability are strong enough for a
    narrow prototype, while commercial willingness to pay is still unproven.
-4. Run `document.sh <id>` only after a `GO` or `ALPHA_GO` verdict. The resulting
+4. After evaluation, ask the user to open the saved evidence links. Run
+   `confirm-evidence.sh <id> [notes]` only after the user explicitly confirms
+   that the links support the claims. Never infer this confirmation.
+5. Run `document.sh <id>` only after a `GO` or `ALPHA_GO` verdict and evidence
+   confirmation. The resulting
    document must be development-ready: product thesis, target users, MVP boundaries,
    functional and non-functional requirements, architecture, data model, acceptance
    criteria, implementation sequence, risks, validation checklist, and a coding CLI handoff.
    For a deliberate exception,
    require the user to explicitly request `document.sh <id> --force`.
-5. Use `outcome.sh` to record interviews, registrations, preorders, and whether
+6. Use `outcome.sh` to record interviews, registrations, preorders, and whether
    the hypothesis was validated. This feedback is retained for score calibration.
-6. On rejection run `reject.sh <id>` and take no further action. Keep useful
+7. On rejection run `reject.sh <id>` and take no further action. Keep useful
    successful-product research as a benchmark in the candidate history.
 7. Use `candidates.sh` when the user asks what requires a decision or what is next,
    and `candidate.sh <id>` for the full evidence and current next action.

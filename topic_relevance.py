@@ -130,6 +130,12 @@ def adjust_relevance(topic: str, post: dict, relevance: int) -> int:
         return min(relevance, 2)
     if source == "devto":
         return min(relevance, 5)
+    if source == "appstore" and (
+        str(post.get("external_id") or "").startswith("appstore_app_")
+        or title.startswith("[app store competitor]")
+    ):
+        # Product catalogue entries prove supply, not unmet user demand.
+        return min(relevance, 4)
     if source == "stackoverflow":
         title_demand = {
             "looking for", "alternative", "recommend", "tool", "software",
@@ -139,6 +145,10 @@ def adjust_relevance(topic: str, post: dict, relevance: int) -> int:
         if not any(term in title for term in title_demand) and not body_demand:
             return min(relevance, 6)
     if source == "hackernews":
+        if title.startswith("show hn:"):
+            # Launch posts are useful competitor benchmarks, but cannot approve
+            # a demand candidate without complaints or requests around them.
+            return min(relevance, 5)
         title_demand = {
             "looking for", "alternative", "too expensive", "abandoned",
             "recommend", "is there", "who is using", "what do you use",

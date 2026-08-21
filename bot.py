@@ -334,6 +334,19 @@ async def _candidate_decision(update: Update, ctx: ContextTypes.DEFAULT_TYPE, st
         await update.message.reply_text(f"Формат: /{command} <id>")
         return
     candidate_id = int(ctx.args[0])
+    candidate = await db.get_project_candidate(candidate_id)
+    if not candidate:
+        await update.message.reply_text(f"Кандидат #{candidate_id} не найден.")
+        return
+    if status == "approved":
+        gate = opportunities.candidate_approval_gate(candidate)
+        if not gate["passed"]:
+            blockers = "\n".join(f"- {item}" for item in gate["blockers"])
+            await update.message.reply_text(
+                f"Кандидат #{candidate_id} не прошёл повторную проверку evidence:\n{blockers}\n"
+                "Он оставлен в очереди для исправления данных, предварительная оценка не запущена."
+            )
+            return
     if not await db.set_candidate_status(candidate_id, status):
         await update.message.reply_text(f"Кандидат #{candidate_id} не найден.")
         return
@@ -342,8 +355,14 @@ async def _candidate_decision(update: Update, ctx: ContextTypes.DEFAULT_TYPE, st
     if product_pipeline.can_transition(lifecycle["stage"], target_stage):
         await db.update_lifecycle(candidate_id, target_stage)
     if status == "approved":
+        evaluation = opportunities.evaluate_candidate(candidate)
+        report = Path("reports") / f"candidate-{candidate_id}-evaluation.md"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(candidate_evaluation_to_markdown(candidate, evaluation), encoding="utf-8")
+        await db.save_candidate_evaluation(candidate_id, evaluation, str(report))
         await update.message.reply_text(
-            f"Кандидат #{candidate_id} подтверждён.\nСледующий шаг: /evaluate {candidate_id}"
+            candidate_evaluation_to_markdown(candidate, evaluation)[:3400]
+            + f"\n\nПеред созданием ТЗ откройте источники и подтвердите: /confirm_evidence {candidate_id}"
         )
     else:
         await update.message.reply_text(f"Кандидат #{candidate_id} отклонён и останется в истории.")
@@ -357,6 +376,21 @@ async def cmd_approve(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 @require_access
 async def cmd_reject(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await _candidate_decision(update, ctx, "rejected")
+
+
+@require_access
+async def cmd_confirm_evidence(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not ctx.args or not ctx.args[0].isdigit():
+        await update.message.reply_text("Формат: /confirm_evidence <id> [комментарий]")
+        return
+    candidate_id = int(ctx.args[0])
+    notes = " ".join(ctx.args[1:])
+    if not await db.confirm_candidate_evidence(candidate_id, notes):
+        await update.message.reply_text("Сначала кандидат должен пройти предварительную оценку.")
+        return
+    await update.message.reply_text(
+        f"Evidence кандидата #{candidate_id} подтверждены человеком. Следующий шаг: сформировать подробное ТЗ."
+    )
 
 
 @require_access
@@ -524,6 +558,7 @@ def main():
     app.add_handler(CommandHandler("approve", cmd_approve))
     app.add_handler(CommandHandler("reject", cmd_reject))
     app.add_handler(CommandHandler("evaluate", cmd_evaluate))
+    app.add_handler(CommandHandler("confirm_evidence", cmd_confirm_evidence))
     app.add_handler(CommandHandler("ideas", cmd_ideas))
     app.add_handler(CommandHandler("detail", cmd_detail))
     app.add_handler(CommandHandler("sources", cmd_sources))

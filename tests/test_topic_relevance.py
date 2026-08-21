@@ -122,6 +122,21 @@ class TopicRelevanceTests(unittest.TestCase):
         )
         self.assertEqual(adjust_relevance("teleprompter", item, 9), 6)
 
+    def test_hn_launch_is_a_benchmark_not_direct_demand(self):
+        item = post(
+            "Show HN: Baserow released - open source Airtable alternative",
+            source="hackernews",
+        )
+        self.assertLessEqual(adjust_relevance("no-code database", item, 9), 5)
+
+    def test_appstore_competitor_card_is_not_direct_demand(self):
+        item = post(
+            "[App Store competitor] MobiDB Database",
+            source="appstore",
+            external_id="appstore_app_123",
+        )
+        self.assertEqual(adjust_relevance("no-code database", item, 9), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

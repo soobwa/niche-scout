@@ -123,6 +123,15 @@ async def run_topic(
     candidate_id = None
     candidate_is_new = False
     if should_synthesize:
+        approval_gate = opportunities.candidate_approval_gate({
+            "topic": topic,
+            "evidence": opportunity["evidence"],
+            "metrics": opportunity["metrics"],
+        })
+        if not approval_gate["passed"]:
+            should_synthesize = False
+            opportunity["approval_gate"] = approval_gate
+    if should_synthesize:
         outcome_adjustment = await db.get_outcome_adjustment(opportunity["key"])
         opportunity["outcome_adjustment"] = outcome_adjustment
         opportunity["score"] = max(0, min(100, opportunity["score"] + outcome_adjustment))
